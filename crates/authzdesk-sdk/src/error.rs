@@ -7,7 +7,7 @@ pub enum GetHealthError {
     Forbidden(crate::error::Forbidden),
     /// 本文が上限より大きい（守りの層）。
     PayloadTooLarge(crate::error::PayloadTooLarge),
-    /// 混んでいる（`errors.overloaded`）・OpenFGA が答えない（`errors.unavailable`）・時間がかかりすぎた（守りの層）。 少し待って送り直す。許さない（`allowed: false`）とは違う: 判定できなかった。
+    /// 混んでいる（`errors.overloaded`）・OpenFGA が答えない（`errors.unavailable`）・時間がかかりすぎた（守りの層）。 少し待って送り直す。許さない（`allowed: false`）とは違う: 判定できなかった。 判定の締め切りは受けてから 1.5 秒（既定）。使い手は、時間切れをこれより長く（例 2 秒）取り、503 の印で判定できないことを知る。
     Unavailable(crate::error::Unavailable),
 }
 impl ::std::fmt::Display for GetHealthError {
@@ -78,7 +78,7 @@ pub enum CheckError {
     Forbidden(crate::error::Forbidden),
     /// 本文が上限より大きい（守りの層）。
     PayloadTooLarge(crate::error::PayloadTooLarge),
-    /// 混んでいる（`errors.overloaded`）・OpenFGA が答えない（`errors.unavailable`）・時間がかかりすぎた（守りの層）。 少し待って送り直す。許さない（`allowed: false`）とは違う: 判定できなかった。
+    /// 混んでいる（`errors.overloaded`）・OpenFGA が答えない（`errors.unavailable`）・時間がかかりすぎた（守りの層）。 少し待って送り直す。許さない（`allowed: false`）とは違う: 判定できなかった。 判定の締め切りは受けてから 1.5 秒（既定）。使い手は、時間切れをこれより長く（例 2 秒）取り、503 の印で判定できないことを知る。
     Unavailable(crate::error::Unavailable),
 }
 impl ::std::fmt::Display for CheckError {
@@ -173,7 +173,7 @@ pub enum CheckBatchError {
     Forbidden(crate::error::Forbidden),
     /// 本文が上限より大きい（守りの層）。
     PayloadTooLarge(crate::error::PayloadTooLarge),
-    /// 混んでいる（`errors.overloaded`）・OpenFGA が答えない（`errors.unavailable`）・時間がかかりすぎた（守りの層）。 少し待って送り直す。許さない（`allowed: false`）とは違う: 判定できなかった。
+    /// 混んでいる（`errors.overloaded`）・OpenFGA が答えない（`errors.unavailable`）・時間がかかりすぎた（守りの層）。 少し待って送り直す。許さない（`allowed: false`）とは違う: 判定できなかった。 判定の締め切りは受けてから 1.5 秒（既定）。使い手は、時間切れをこれより長く（例 2 秒）取り、503 の印で判定できないことを知る。
     Unavailable(crate::error::Unavailable),
 }
 impl ::std::fmt::Display for CheckBatchError {
@@ -358,7 +358,7 @@ impl PayloadTooLarge {
     }
 }
 
-/// 混んでいる（`errors.overloaded`）・OpenFGA が答えない（`errors.unavailable`）・時間がかかりすぎた（守りの層）。 少し待って送り直す。許さない（`allowed: false`）とは違う: 判定できなかった。
+/// 混んでいる（`errors.overloaded`）・OpenFGA が答えない（`errors.unavailable`）・時間がかかりすぎた（守りの層）。 少し待って送り直す。許さない（`allowed: false`）とは違う: 判定できなかった。 判定の締め切りは受けてから 1.5 秒（既定）。使い手は、時間切れをこれより長く（例 2 秒）取り、503 の印で判定できないことを知る。
 #[derive(::std::clone::Clone, ::std::cmp::Eq, ::std::cmp::PartialEq, ::std::fmt::Debug)]
 pub struct Unavailable {
     #[allow(missing_docs)] // documentation missing in model
