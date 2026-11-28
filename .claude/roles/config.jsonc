@@ -21,6 +21,10 @@
         "run": ["ci/test-check-release-version.sh"],
       },
       {
+        "name": "fga-model",
+        "run": ["fga", "model", "test", "--tests", "fga/model.fga.yaml"],
+      },
+      {
         "name": "docs-build",
         "run": ["mdbook", "build", "docs"],
       },

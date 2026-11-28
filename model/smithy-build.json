@@ -1,0 +1,31 @@
+{
+  "version": "1.0",
+  "sources": [
+    "model"
+  ],
+  "maven": {
+    "dependencies": [
+      "software.amazon.smithy:smithy-aws-traits:1.74.1",
+      "software.amazon.smithy:smithy-protocol-test-traits:1.74.1",
+      "software.amazon.smithy:smithy-validation-model:1.74.1",
+      "org.jetbrains.kotlin:kotlin-stdlib-jdk8:2.1.0",
+      "software.amazon.smithy.rust:codegen-server:0.1.40"
+    ]
+  },
+  "plugins": {
+    "rust-server-codegen": {
+      "service": "ai.authzdesk#Authzdesk",
+      "module": "authzdesk_sdk",
+      "moduleVersion": "0.0.0",
+      "moduleDescription": "authzdesk の定義（model/）から smithy-rs が作った server の骨。ci/gen.sh で作り直す。手で直さない。",
+      "moduleAuthors": [
+        "authzdesk"
+      ],
+      "license": "MIT",
+      "codegen": {
+        "http-1x": true,
+        "publicConstrainedTypes": false
+      }
+    }
+  }
+}

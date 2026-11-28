@@ -1,0 +1,151 @@
+# 共通の model（fga/model.fga）の assertion。CI の job fga が `fga model test --tests fga/model.fga.yaml` で流す
+# （OpenFGA の server は要らない）。plan-4 の段 1b の 5 つ（と、その裏）を見る。
+# 「アクターは人の区分に付けられない」は、model の型の制限で区分ごとに書けないので、段 3 の書く口の決まりにする（ここでは見ない）。
+name: authzdesk の共通の model
+model_file: ./model.fga
+tuples:
+  # 使い手 webcapture の組 acme と、その区分 robots-exemptions。組と区分の結び付きは登録の命令だけが書く。
+  - user: app:webcapture
+    relation: app
+    object: tenant:webcapture/acme
+  - user: tenant:webcapture/acme
+    relation: tenant
+    object: area:webcapture/acme/robots-exemptions
+  # 同じ組 acme の 2 つ目の区分（区分をまたいで漏れないかを見る）。
+  - user: tenant:webcapture/acme
+    relation: tenant
+    object: area:webcapture/acme/other
+  # 別の組 beta と、その区分。
+  - user: app:webcapture
+    relation: app
+    object: tenant:webcapture/beta
+  - user: tenant:webcapture/beta
+    relation: tenant
+    object: area:webcapture/beta/robots-exemptions
+  # 組 acme の管理者・閲覧だけの人・編集する人。
+  - user: user:idp/manager-a
+    relation: manager
+    object: tenant:webcapture/acme
+  - user: user:idp/viewer-a
+    relation: viewer
+    object: area:webcapture/acme/robots-exemptions
+  - user: user:idp/editor-a
+    relation: editor
+    object: area:webcapture/acme/robots-exemptions
+  # 柵の使い手（roster の兄弟）の区分に、役割 tpm の member を編集する者として付ける。
+  - user: app:pagetray
+    relation: app
+    object: tenant:pagetray/ai
+  - user: tenant:pagetray/ai
+    relation: tenant
+    object: area:pagetray/ai/pages
+  - user: actor_role:tpm#member
+    relation: editor
+    object: area:pagetray/ai/pages
+tests:
+  - name: 閲覧だけでは編集できない
+    check:
+      - user: user:idp/viewer-a
+        object: area:webcapture/acme/robots-exemptions
+        assertions:
+          can_view: true
+          can_edit: false
+          can_manage: false
+  - name: 編集する人は見られるが、管理はできない
+    check:
+      - user: user:idp/editor-a
+        object: area:webcapture/acme/robots-exemptions
+        assertions:
+          can_view: true
+          can_edit: true
+          can_manage: false
+  - name: 組の管理者は区分を見る・編集する・管理できる
+    check:
+      - user: user:idp/manager-a
+        object: area:webcapture/acme/robots-exemptions
+        assertions:
+          can_view: true
+          can_edit: true
+          can_manage: true
+  - name: 区分に付けた閲覧・編集は、同じ組の別の区分に漏れない
+    check:
+      - user: user:idp/viewer-a
+        object: area:webcapture/acme/other
+        assertions:
+          can_view: false
+          can_edit: false
+          can_manage: false
+      - user: user:idp/editor-a
+        object: area:webcapture/acme/other
+        assertions:
+          can_view: false
+          can_edit: false
+          can_manage: false
+  - name: 組の管理者は、組の区分のどれにも効く
+    check:
+      - user: user:idp/manager-a
+        object: area:webcapture/acme/other
+        assertions:
+          can_view: true
+          can_edit: true
+          can_manage: true
+  - name: 組 X の管理者は組 Y を管理できない（見る・編集もできない）
+    check:
+      - user: user:idp/manager-a
+        object: area:webcapture/beta/robots-exemptions
+        assertions:
+          can_view: false
+          can_edit: false
+          can_manage: false
+  - name: 何も付けていない人は何もできない
+    check:
+      - user: user:idp/nobody
+        object: area:webcapture/acme/robots-exemptions
+        assertions:
+          can_view: false
+          can_edit: false
+          can_manage: false
+  - name: contextual の member だけでは false（役割を区分に付けていない所）
+    # 役割の member は保存しない（authzdesk が castlist から引き、問いごとに contextual で渡す）。試験では、この test だけの tuple で渡す。
+    tuples:
+      - user: actor:tpm-1
+        relation: member
+        object: actor_role:tpm
+    check:
+      - user: actor:tpm-1
+        object: area:webcapture/acme/robots-exemptions
+        assertions:
+          can_view: false
+          can_edit: false
+          can_manage: false
+  - name: 役割を付けた区分では、member を渡したアクターだけを許す
+    # 役割の member は保存しない（authzdesk が castlist から引き、問いごとに contextual で渡す）。試験では、この test だけの tuple で渡す。
+    tuples:
+      - user: actor:tpm-1
+        relation: member
+        object: actor_role:tpm
+    check:
+      - user: actor:tpm-1
+        object: area:pagetray/ai/pages
+        assertions:
+          can_view: true
+          can_edit: true
+          can_manage: false
+      # member の tuple を渡さないアクター（castlist に役割が無い・引けない）は、同じ区分でも false。
+      - user: actor:tpm-2
+        object: area:pagetray/ai/pages
+        assertions:
+          can_view: false
+          can_edit: false
+  - name: 別の役割の member は、tpm の付いた区分を編集できない
+    # 役割の member は保存しない（authzdesk が castlist から引き、問いごとに contextual で渡す）。試験では、この test だけの tuple で渡す。
+    tuples:
+      - user: actor:swe-1
+        relation: member
+        object: actor_role:software-engineer
+    check:
+      - user: actor:swe-1
+        object: area:pagetray/ai/pages
+        assertions:
+          can_view: false
+          can_edit: false

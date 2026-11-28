@@ -1,0 +1,44 @@
+model
+  schema 1.1
+
+# authzdesk の共通の model（使い手 › 組 › 区分 › 主体）。どの使い手も、この 1 つの形で足す（proposal-6 の G1）。
+# 判定の API が訊くのは、区分の can_view・can_edit・can_manage だけ。
+# 試験は fga/model.fga.yaml（CI の job fga が `fga model test` で流す）。
+#
+# 書く者の決まり（model の型では書き分けられないので、authzdesk の書く口で守る。段 3）:
+# - 組と区分の結び付き（tenant の app・area の tenant）は、登録の命令だけが書く。
+# - 付け外しの API が書いてよいのは、区分の viewer・editor だけ（manager は登録の命令）。
+# - actor_role#member を経る関係は、登録で「柵の使い手」と宣言した使い手（roster の兄弟）の組と区分にだけ付けられる。
+#   人の使い手（Web Capture など）の組の manager にも区分にも付けられない（組の manager に付くと、組の区分をみな管理できる）。
+
+# IdP の利用者（user:idp/<sub>）。
+type user
+
+# castlist のアクター（柵の使い手の区分だけ）。
+type actor
+
+# 使い手（webcapture・pagetray …）。登録の命令だけが作る。判定の API は、資格の app と区分の組の app が同じ時だけ答える。
+type app
+
+# 組（webcapture/acme・pagetray/<project> …）。
+type tenant
+  relations
+    define app: [app]
+    # 組の権限を付け外しする者。組の区分をみな見る・編集できる。
+    define manager: [user, actor_role#member]
+
+# 区分（webcapture/acme/robots-exemptions …）。
+type area
+  relations
+    define tenant: [tenant]
+    define viewer: [user, actor_role#member]
+    define editor: [user, actor_role#member]
+    define can_view: viewer or editor or manager from tenant
+    define can_edit: editor or manager from tenant
+    define can_manage: manager from tenant
+
+# roster の役割（tpm・software-engineer …）。
+type actor_role
+  relations
+    # 保存しない。authzdesk が castlist から引き、問いごとに contextual tuple で渡す。
+    define member: [actor]
