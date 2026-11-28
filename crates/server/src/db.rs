@@ -82,9 +82,229 @@ impl Db {
     }
 }
 
+/// 付け外しの記録の行。
+#[derive(Clone, Debug, PartialEq, Eq, sqlx::FromRow)]
+pub struct LogRow {
+    pub id: i64,
+    pub at: String,
+    pub by: String,
+    pub op: String,
+    pub subject: String,
+    pub relation: String,
+    pub object: String,
+    pub state: String,
+    pub settled_at: Option<String>,
+    pub note: Option<String>,
+}
+
+/// 「未」を置けなかった訳。
+#[derive(Debug)]
+pub enum PendingError {
+    /// 同じ tuple の付け外しが途中（「未」の行が在る）。
+    Busy,
+    Db(sqlx::Error),
+}
+
+impl Db {
+    /// 使い手の主体の種類（`people`・`actors`）。登録が無ければ None。
+    pub async fn app_subjects(&self, app: &str) -> Result<Option<String>, sqlx::Error> {
+        sqlx::query_scalar("SELECT subjects FROM apps WHERE name = ?")
+            .bind(app)
+            .fetch_optional(&self.pool)
+            .await
+    }
+
+    /// 使い手を足す。もう在れば、主体の種類を返す（足さない）。
+    pub async fn add_app(&self, app: &str, subjects: &str) -> Result<Option<String>, sqlx::Error> {
+        if let Some(have) = self.app_subjects(app).await? {
+            return Ok(Some(have));
+        }
+        sqlx::query("INSERT INTO apps (name, subjects, created_at) VALUES (?, ?, ?)")
+            .bind(app)
+            .bind(subjects)
+            .bind(now())
+            .execute(&self.pool)
+            .await?;
+        Ok(None)
+    }
+
+    /// 組の IdP の群（`,` で区切った字）。登録が無ければ None。
+    pub async fn tenant_groups(&self, tenant: &str) -> Result<Option<String>, sqlx::Error> {
+        sqlx::query_scalar("SELECT groups FROM tenants WHERE name = ?")
+            .bind(tenant)
+            .fetch_optional(&self.pool)
+            .await
+    }
+
+    /// 組を足す（もう在れば足さず、在った群を返す）。
+    pub async fn add_tenant(
+        &self,
+        tenant: &str,
+        app: &str,
+        groups: &str,
+    ) -> Result<Option<String>, sqlx::Error> {
+        if let Some(have) = self.tenant_groups(tenant).await? {
+            return Ok(Some(have));
+        }
+        sqlx::query("INSERT INTO tenants (name, app, groups, created_at) VALUES (?, ?, ?, ?)")
+            .bind(tenant)
+            .bind(app)
+            .bind(groups)
+            .bind(now())
+            .execute(&self.pool)
+            .await?;
+        Ok(None)
+    }
+
+    /// 区分が登録してあるか。
+    pub async fn area_exists(&self, area: &str) -> Result<bool, sqlx::Error> {
+        let n: i64 = sqlx::query_scalar("SELECT count(*) FROM areas WHERE name = ?")
+            .bind(area)
+            .fetch_one(&self.pool)
+            .await?;
+        Ok(n > 0)
+    }
+
+    /// 区分を足す（もう在れば false）。
+    pub async fn add_area(&self, area: &str, tenant: &str) -> Result<bool, sqlx::Error> {
+        let done = sqlx::query(
+            "INSERT INTO areas (name, tenant, created_at) VALUES (?, ?, ?) ON CONFLICT (name) DO NOTHING",
+        )
+        .bind(area)
+        .bind(tenant)
+        .bind(now())
+        .execute(&self.pool)
+        .await?;
+        Ok(done.rows_affected() > 0)
+    }
+
+    /// 使い手の資格の一覧（番号・作った時刻・やめた時刻）。
+    pub async fn credentials(
+        &self,
+        app: &str,
+    ) -> Result<Vec<(i64, String, Option<String>)>, sqlx::Error> {
+        sqlx::query_as(
+            "SELECT id, created_at, revoked_at FROM credentials WHERE app = ? ORDER BY id",
+        )
+        .bind(app)
+        .fetch_all(&self.pool)
+        .await
+    }
+
+    /// 番号で資格をやめる。やめた資格が在れば true。
+    pub async fn revoke_credential_id(&self, id: i64) -> Result<bool, sqlx::Error> {
+        let done = sqlx::query(
+            "UPDATE credentials SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL",
+        )
+        .bind(now())
+        .bind(id)
+        .execute(&self.pool)
+        .await?;
+        Ok(done.rows_affected() > 0)
+    }
+
+    /// 付け外しの「未」の行を置く（OpenFGA に書く前。transaction の中で OpenFGA を呼ばない）。
+    /// 同じ tuple の「未」が在れば [`PendingError::Busy`]（「未」の部分の一意の index）。
+    pub async fn insert_pending(
+        &self,
+        by: &str,
+        op: &str,
+        subject: &str,
+        relation: &str,
+        object: &str,
+    ) -> Result<i64, PendingError> {
+        sqlx::query_scalar(
+            "INSERT INTO grant_log (at, by, op, subject, relation, object, state) \
+             VALUES (?, ?, ?, ?, ?, ?, 'pending') RETURNING id",
+        )
+        .bind(now())
+        .bind(by)
+        .bind(op)
+        .bind(subject)
+        .bind(relation)
+        .bind(object)
+        .fetch_one(&self.pool)
+        .await
+        .map_err(|e| match &e {
+            sqlx::Error::Database(d) if d.is_unique_violation() => PendingError::Busy,
+            _ => PendingError::Db(e),
+        })
+    }
+
+    /// 「未」の行を決める（まだ「未」の時だけ）。替えたら true（false なら、照らしが先に決めた）。
+    pub async fn settle(
+        &self,
+        id: i64,
+        state: &str,
+        note: Option<&str>,
+    ) -> Result<bool, sqlx::Error> {
+        let done = sqlx::query(
+            "UPDATE grant_log SET state = ?, settled_at = ?, note = ? WHERE id = ? AND state = 'pending'",
+        )
+        .bind(state)
+        .bind(now())
+        .bind(note)
+        .bind(id)
+        .execute(&self.pool)
+        .await?;
+        Ok(done.rows_affected() > 0)
+    }
+
+    /// 照らしが先に決めた行を、OpenFGA と合う方に直す（訳を note に残す）。
+    pub async fn correct(&self, id: i64, state: &str, note: &str) -> Result<(), sqlx::Error> {
+        sqlx::query("UPDATE grant_log SET state = ?, settled_at = ?, note = ? WHERE id = ?")
+            .bind(state)
+            .bind(now())
+            .bind(note)
+            .bind(id)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    /// `older_than` までに置いた「未」の行（古い順）。
+    pub async fn stale_pending(&self, older_than: &str) -> Result<Vec<LogRow>, sqlx::Error> {
+        sqlx::query_as(
+            "SELECT * FROM grant_log WHERE state = 'pending' AND at <= ? ORDER BY at, id",
+        )
+        .bind(older_than)
+        .fetch_all(&self.pool)
+        .await
+    }
+
+    /// 記録の行（新しい順）。
+    pub async fn log(&self, limit: i64) -> Result<Vec<LogRow>, sqlx::Error> {
+        sqlx::query_as("SELECT * FROM grant_log ORDER BY id DESC LIMIT ?")
+            .bind(limit)
+            .fetch_all(&self.pool)
+            .await
+    }
+
+    /// 1 行を引く。
+    pub async fn log_row(&self, id: i64) -> Result<Option<LogRow>, sqlx::Error> {
+        sqlx::query_as("SELECT * FROM grant_log WHERE id = ?")
+            .bind(id)
+            .fetch_optional(&self.pool)
+            .await
+    }
+}
+
+/// 時刻の字（RFC 3339・UTC・ミリ秒まで・固い長さ）。字の順で比べられる。
+pub fn stamp(t: time::OffsetDateTime) -> String {
+    let t = t.to_offset(time::UtcOffset::UTC);
+    format!(
+        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}.{:03}Z",
+        t.year(),
+        u8::from(t.month()),
+        t.day(),
+        t.hour(),
+        t.minute(),
+        t.second(),
+        t.millisecond()
+    )
+}
+
 /// 今の時刻（RFC 3339・UTC）。
-fn now() -> String {
-    time::OffsetDateTime::now_utc()
-        .format(&time::format_description::well_known::Rfc3339)
-        .unwrap_or_default()
+pub fn now() -> String {
+    stamp(time::OffsetDateTime::now_utc())
 }

@@ -10,6 +10,7 @@
 //! | `AUTHZDESK_OPENFGA_TOKEN` | OpenFGA の鍵（preshared key。環境だけに置く） | 無い（付けない） |
 //! | `AUTHZDESK_MAX_INFLIGHT` | 受け入れの件数の上限（50 以上） | 256 |
 //! | `AUTHZDESK_OPENFGA_CONCURRENCY` | OpenFGA に同時に訊く件数の上限（50 より大きく） | 100 |
+//! | `AUTHZDESK_RECONCILE_SECS` | 付け外しの記録の「未」を照らし直す間合い（秒） | 60 |
 //! | `AUTHZDESK_DEADLINE_MS` | 要求ごとの締め切り（ms。使い手の時間切れより短く。4000 まで） | 1500 |
 use std::time::Duration;
 
@@ -48,6 +49,7 @@ pub struct Settings {
     pub db: String,
     pub openfga: OpenFgaSettings,
     pub limits: Limits,
+    pub reconcile_every: Duration,
 }
 
 impl Settings {
@@ -110,6 +112,12 @@ impl Settings {
                 token: get("AUTHZDESK_OPENFGA_TOKEN"),
             },
             limits,
+            reconcile_every: Duration::from_secs(u64::from(number(
+                "AUTHZDESK_RECONCILE_SECS",
+                60,
+                1,
+                u32::MAX,
+            )?)),
         })
     }
 }
@@ -144,6 +152,7 @@ mod tests {
         assert_eq!(s.limits.openfga_concurrency, 100);
         assert_eq!(s.limits.deadline, Duration::from_millis(1500));
         assert_eq!(s.openfga.token, None);
+        assert_eq!(s.reconcile_every, Duration::from_secs(60));
         assert_eq!(DEFAULT_LISTEN, "0.0.0.0:8080");
     }
 
