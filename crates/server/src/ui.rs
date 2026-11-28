@@ -22,12 +22,12 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{get, post};
 
-use crate::check::{Checker, Outcome};
+use crate::check::{Checker, Outcome, Refusal};
 use crate::config::OidcSettings;
 use crate::db::{Db, LogRow};
 use crate::decider::{Question, Tuples};
 use crate::grants::{GrantError, Grants, Op};
-use crate::idp::{Idp, Member};
+use crate::idp::{Idp, IdpError, Member};
 use crate::oidc::{Oidc, SignInError};
 use crate::session::{self, Session};
 
@@ -287,15 +287,26 @@ async fn manages(s: &Screens, by: &str, area: &str) -> Early<bool> {
     match s.checker.decide_for_person(&asked, deadline).await {
         Ok(o) if o == [Outcome::Allowed(true)] => Ok(true),
         Ok(o) if o == [Outcome::Allowed(false)] => Ok(false),
+        Err(Refusal::Overloaded) => Err(Box::new(overloaded("/"))),
         _ => Err(Box::new(openfga_down("/"))),
     }
+}
+
+fn overloaded(back: &str) -> Response {
+    message(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "混んでいる",
+        "判定の係が混んでいる。少し待ってから開き直す。",
+        back,
+        None,
+    )
 }
 
 fn openfga_down(back: &str) -> Response {
     message(
         StatusCode::SERVICE_UNAVAILABLE,
         "判定の係に届かない",
-        "判定の係（OpenFGA）に届かないか、混んでいる。少し待ってから開き直す。",
+        "判定の係（OpenFGA）に届かない。少し待ってから開き直す。",
         back,
         None,
     )
@@ -356,8 +367,10 @@ async fn home(State(s): State<Arc<Screens>>, headers: HeaderMap) -> Response {
                 area: area.clone(),
             })
             .collect();
-        let Ok(outcomes) = s.checker.decide_for_person(&asked, deadline).await else {
-            return openfga_down("/");
+        let outcomes = match s.checker.decide_for_person(&asked, deadline).await {
+            Ok(outcomes) => outcomes,
+            Err(Refusal::Overloaded) => return overloaded("/"),
+            Err(Refusal::Unavailable) => return openfga_down("/"),
         };
         for (area, outcome) in chunk.iter().zip(outcomes) {
             match outcome {
@@ -447,10 +460,17 @@ async fn area_facts(s: &Screens, ui: &Ui, name: &str, who: &Session) -> Early<Ar
             .unwrap_or_default();
     let members = ui.idp.members(&idp_groups(&groups)).await.map_err(|e| {
         tracing::warn!(error = %e, "IdP の群の一覧を引けない");
+        let text = match e {
+            IdpError::TooMany => "群の人が多すぎる（群の一覧を引ききれない）。組の群を分ける。",
+            IdpError::NoPool => {
+                "IdP にプールが無い（AUTHZDESK_IDP_USER_POOL_ID の誤り）。設定を見直す。"
+            }
+            IdpError::Unavailable(_) => "IdP の群の一覧を引けない。少し待ってから開き直す。",
+        };
         Box::new(message(
             StatusCode::SERVICE_UNAVAILABLE,
-            "IdP に届かない",
-            "IdP の群の一覧を引けない。少し待ってから開き直す。",
+            "群の一覧を引けない",
+            text,
             "/",
             Some(Who::from(who)),
         ))
@@ -726,11 +746,12 @@ fn sign_in_failed(e: &SignInError) -> Response {
             )
         }
         SignInError::Unavailable(why) => {
+            // 細かい訳（IdP の URL・client の誤りの字）は記録だけに残し、頁には出さない。
             tracing::warn!(why, "IdP に届かない");
             message(
                 StatusCode::SERVICE_UNAVAILABLE,
                 "IdP に届かない",
-                &format!("IdP に届かない。少し待ってからサインインし直す: {why}"),
+                "IdP に届かない。少し待ってからサインインし直す。",
                 "/",
                 None,
             )
@@ -767,18 +788,22 @@ async fn callback(
     let Some(id) = session::cookie_id(&headers) else {
         return start_over("サインイン前の cookie が無い");
     };
-    // サインイン前の行は 1 度だけ使える（state が違っても消す）。
-    let row = match s.db.take_login(&session::id_hash(&id)).await {
+    // サインイン前の行は、state が合う時だけ引いて消す（1 度だけ使える。よその頁が違う state で連れてきても消さない）。
+    if field("state").is_empty() {
+        return start_over("state が無い");
+    }
+    let row = match s
+        .db
+        .take_login(&session::id_hash(&id), field("state"))
+        .await
+    {
         Ok(Some(row)) => row,
-        Ok(None) => return start_over("サインイン前の行が無いか、切れた"),
+        Ok(None) => return start_over("state が違うか、サインイン前の行が無いか切れた"),
         Err(e) => return store_down(&e),
     };
-    let (Some(state), Some(verifier)) = (row.state, row.verifier) else {
+    let Some(verifier) = row.verifier else {
         return start_over("サインイン前の行が読めない");
     };
-    if field("state").is_empty() || field("state") != state {
-        return start_over("state が違う");
-    }
     if !field("error").is_empty() {
         return start_over("IdP がサインインを断った");
     }

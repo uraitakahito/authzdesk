@@ -37,15 +37,23 @@ impl Session {
 }
 
 /// 要求の cookie から、session の id を読む（乱数の id の形の物だけ）。
+/// 同じ名の cookie が 2 つ以上来たら、どれも使わない（同じ機械の別の口の頁が、Path を長くして置いた cookie を
+/// 先に送らせる形（cookie tossing）を塞ぐ。サインインし直しになる）。
 pub fn cookie_id(headers: &HeaderMap) -> Option<String> {
-    headers
+    let mut values = headers
         .get_all(header::COOKIE)
         .iter()
         .filter_map(|v| v.to_str().ok())
         .flat_map(|v| v.split(';'))
         .filter_map(|pair| pair.trim().split_once('='))
-        .find(|(name, value)| *name == COOKIE && looks_like_id(value))
-        .map(|(_, value)| value.to_owned())
+        .filter(|(name, _)| *name == COOKIE)
+        .map(|(_, value)| value);
+    let first = values.next()?;
+    if values.next().is_some() {
+        tracing::info!("同じ名の session の cookie が 2 つ以上来たので、どれも使わない");
+        return None;
+    }
+    looks_like_id(first).then(|| first.to_owned())
 }
 
 /// 乱数の id の形（32 byte の base64url の 43 字）。

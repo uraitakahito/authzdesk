@@ -354,13 +354,19 @@ impl Db {
         Ok(())
     }
 
-    /// サインイン前の行を引いて消す（切れていない物だけを返す。1 度だけ使える）。
-    pub async fn take_login(&self, id_hash: &str) -> Result<Option<SessionRow>, sqlx::Error> {
+    /// state の合うサインイン前の行を引いて消す（切れていない物だけを返す。1 度だけ使える）。
+    /// state の違う戻り（よその頁が連れてきた物）では消さない（本物の IdP の戻りが通るように）。
+    pub async fn take_login(
+        &self,
+        id_hash: &str,
+        state: &str,
+    ) -> Result<Option<SessionRow>, sqlx::Error> {
         let row: Option<SessionRow> = sqlx::query_as(
-            "DELETE FROM sessions WHERE id_hash = ? AND kind = 'login' \
+            "DELETE FROM sessions WHERE id_hash = ? AND kind = 'login' AND state = ? \
              RETURNING kind, state, verifier, sub, name, groups, csrf, expires_at",
         )
         .bind(id_hash)
+        .bind(state)
         .fetch_optional(&self.pool)
         .await?;
         let now = now();

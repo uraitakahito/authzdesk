@@ -122,7 +122,7 @@ impl Oidc {
     }
 
     /// discovery が返した server の行く道を、backchannel の頭に読み替える（issuer の頭なら issuer の所を、
-    /// ほかなら origin を替える）。container の中からは、issuer の名（host の口）が自分を指すため。
+    /// issuer と同じ origin の道なら origin を替える。別の origin の道は替えない）。container の中からは、issuer の名（host の口）が自分を指すため。
     fn backchannel_url(&self, url: &str) -> String {
         let s = &self.settings;
         if let Some(rest) = url.strip_prefix(&s.issuer)
@@ -130,8 +130,15 @@ impl Oidc {
         {
             return format!("{}{rest}", s.backchannel);
         }
-        match (split_origin(url), split_origin(&s.backchannel)) {
-            (Some((_, path)), Some((origin, _))) => format!("{origin}{path}"),
+        // issuer と同じ origin の道だけを替える（本物の Cognito の token の道のように、別の origin に在る道は替えない）。
+        match (
+            split_origin(url),
+            split_origin(&s.issuer),
+            split_origin(&s.backchannel),
+        ) {
+            (Some((from, path)), Some((issuer, _)), Some((origin, _))) if from == issuer => {
+                format!("{origin}{path}")
+            }
             _ => url.to_owned(),
         }
     }
@@ -347,6 +354,18 @@ impl Oidc {
             Some(exp) if exp.saturating_add(leeway) >= now => {}
             Some(_) => return Err(rejected("token の期限が切れている")),
             None => return Err(rejected("token に期限が無い")),
+        }
+        // まだ効かない token（nbf）・先の時刻に出した token（iat）を断る（時計のずれは同じだけ許す）。
+        for (name, why) in [
+            ("nbf", "token がまだ効かない（nbf）"),
+            ("iat", "token の出した時刻が先（iat）"),
+        ] {
+            if claims[name]
+                .as_i64()
+                .is_some_and(|t| t > now.saturating_add(leeway))
+            {
+                return Err(rejected(why));
+            }
         }
         if claims["token_use"] != "access" {
             return Err(rejected("access token でない（ID token は受けない）"));
