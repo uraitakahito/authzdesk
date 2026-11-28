@@ -7,10 +7,11 @@ use authzdesk::check::{Checker, Limits};
 use authzdesk::db::Db;
 use authzdesk::decider::{Answer, BoxFuture, Decider, Question, Unreachable};
 
-/// 偽の判定の係。`allowed` の主体だけを許す。遅らせられ、受けた同時の件数の最大を数える。
+/// 偽の判定の係。`allowed` の主体と、`allowed_on` の（主体・区分）の組だけを許す（関係は見ない）。遅らせられ、受けた同時の件数の最大を数える。
 #[derive(Default)]
 pub struct Fake {
     pub allowed: Vec<String>,
+    pub allowed_on: Vec<(String, String)>,
     pub delay: Duration,
     pub fail: bool,
     pub now: AtomicUsize,
@@ -50,7 +51,13 @@ impl Decider for Fake {
                     if Some(i) == self.unavailable_at {
                         Answer::Unavailable
                     } else {
-                        Answer::Allowed(self.allowed.contains(&q.subject))
+                        Answer::Allowed(
+                            self.allowed.contains(&q.subject)
+                                || self
+                                    .allowed_on
+                                    .iter()
+                                    .any(|(s, a)| *s == q.subject && *a == q.area),
+                        )
                     }
                 })
                 .collect())

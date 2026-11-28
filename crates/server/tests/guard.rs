@@ -151,7 +151,8 @@ async fn 自分の_origin_か_origin_の無い書く要求は_守りを通り_�
 }
 
 #[tokio::test]
-async fn 入口は_題と_画面がまだ無いことを書いた_html_で_inline_の_script_と_style_は無い() {
+async fn 入口は_題と_サインインが設定されていないことを書いた_html_で_inline_の_script_と_style_は無い()
+ {
     let (status, headers, body) = send(&common::app().await, get("/")).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(
@@ -159,7 +160,7 @@ async fn 入口は_題と_画面がまだ無いことを書いた_html_で_inlin
         "text/html; charset=utf-8"
     );
     assert!(body.contains("<title>authzdesk</title>"), "{body}");
-    assert!(body.contains("画面はまだ有りません"), "{body}");
+    assert!(body.contains("サインインが設定されていない"), "{body}");
     assert!(!body.contains("<script"), "{body}");
     assert!(!body.contains("<style"), "{body}");
     assert!(!body.contains("style="), "{body}");

@@ -248,4 +248,72 @@ mod tests {
         );
         assert!(read(&[("AUTHZDESK_DEADLINE_MS", "0")]).is_err());
     }
+
+    const OIDC: [(&str, &str); 4] = [
+        (
+            "AUTHZDESK_OIDC_ISSUER",
+            "http://127.0.0.1:4566/us-east-1_x/",
+        ),
+        ("AUTHZDESK_OIDC_CLIENT_ID", "client"),
+        ("AUTHZDESK_PUBLIC_URL", "http://127.0.0.1:8805/"),
+        ("AUTHZDESK_IDP_USER_POOL_ID", "us-east-1_x"),
+    ];
+
+    #[test]
+    fn サインインの設定が無ければ_none() {
+        assert_eq!(read(&[]).unwrap().oidc, None);
+        // 空の値は、無いのと同じ。
+        assert_eq!(read(&[("AUTHZDESK_OIDC_ISSUER", "")]).unwrap().oidc, None);
+    }
+
+    #[test]
+    fn サインインの設定を読み_backchannel_の既定は_issuer_と同じ_末尾の斜線は落とす() {
+        let s = read(&OIDC).unwrap().oidc.unwrap();
+        assert_eq!(
+            s,
+            OidcSettings {
+                issuer: "http://127.0.0.1:4566/us-east-1_x".to_owned(),
+                backchannel: "http://127.0.0.1:4566/us-east-1_x".to_owned(),
+                client_id: "client".to_owned(),
+                public_url: "http://127.0.0.1:8805".to_owned(),
+                user_pool_id: "us-east-1_x".to_owned(),
+            }
+        );
+        assert_eq!(s.redirect_uri(), "http://127.0.0.1:8805/auth/callback");
+        let mut pairs = OIDC.to_vec();
+        pairs.push((
+            "AUTHZDESK_OIDC_BACKCHANNEL",
+            "http://floci:4566/us-east-1_x",
+        ));
+        let s = read(&pairs).unwrap().oidc.unwrap();
+        assert_eq!(s.backchannel, "http://floci:4566/us-east-1_x");
+        assert_eq!(s.issuer, "http://127.0.0.1:4566/us-east-1_x");
+    }
+
+    #[test]
+    fn サインインの設定が欠けていれば_起きない() {
+        for (name, _) in OIDC {
+            let pairs: Vec<(&str, &str)> =
+                OIDC.iter().filter(|(n, _)| *n != name).copied().collect();
+            let e = read(&pairs).unwrap_err();
+            assert!(e.contains(name), "{e}");
+        }
+        // backchannel だけでも、ほかが欠けている。
+        assert!(read(&[("AUTHZDESK_OIDC_BACKCHANNEL", "http://floci:4566")]).is_err());
+        // 頭は http:// か https:// で始める。
+        for name in ["AUTHZDESK_OIDC_ISSUER", "AUTHZDESK_PUBLIC_URL"] {
+            let pairs: Vec<(&str, &str)> = OIDC
+                .iter()
+                .map(|(n, v)| {
+                    if *n == name {
+                        (*n, "127.0.0.1:8805")
+                    } else {
+                        (*n, *v)
+                    }
+                })
+                .collect();
+            let e = read(&pairs).unwrap_err();
+            assert!(e.contains(name), "{e}");
+        }
+    }
 }
