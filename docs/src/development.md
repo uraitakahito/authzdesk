@@ -19,17 +19,34 @@ fga model test --tests fga/model.fga.yaml                          # 共通の m
 ci/gen.sh                                                          # 定義（model/）から server の骨（crates/authzdesk-sdk/）を作り直す（--check で同じかを見る。CI の job model）
 ci/gen.sh --diff                                                   # 定義が、定義の入った最新の release の tag から壊す形に変わっていないか（git の tag を読む。CI の job model）
 cargo test --locked -p authzdesk_sdk                               # 骨の中の、定義の例から作った試験
+cargo test --locked -p authzdesk-server -- --ignored              # 本物の OpenFGA に当てる試験（下の「結合の試験」。CI の job openfga）
 mdbook build docs                                                  # この本を作る
 ```
 
 設定は環境変数 1 つ: `AUTHZDESK_LISTEN`（待ち受ける所。既定は `0.0.0.0:8080`）。port を `0` にすると、空いた port を OS が選び、起きた時の記録の行（`authzdesk <版> listen=…`）に出る。
 
+## 結合の試験（本物の OpenFGA）
+
+`crates/server/tests/openfga.rs`（外した権限が、check の cache を有効にした OpenFGA でも次の要求から効くか・一括の順）と、`crates/server/tests/server.rs` の binary を起こす試験は、本物の OpenFGA が要るので `#[ignore]` にしてある。CI の job `openfga` が OpenFGA を起こして `--ignored` で流す。手元では、使い捨ての container で起こして流す（口は手元の試しの帯 18850〜18859 から）:
+
+```sh
+container run -d --name authzdesk-test-it -p 127.0.0.1:18852:8081 -p 127.0.0.1:18853:8080 \
+  -e OPENFGA_CHECK_QUERY_CACHE_ENABLED=true -e OPENFGA_CHECK_QUERY_CACHE_TTL=300s \
+  openfga/openfga:v1.10.2 run --playground-enabled=false
+fga store create --api-url http://127.0.0.1:18853 --name authzdesk-it --model fga/model.fga   # 出た store と model の id を下に書く
+AUTHZDESK_TEST_OPENFGA_URL=http://127.0.0.1:18852 AUTHZDESK_TEST_OPENFGA_STORE_ID=<store> AUTHZDESK_TEST_OPENFGA_MODEL_ID=<model> \
+  cargo test --locked -p authzdesk-server -- --ignored
+container stop authzdesk-test-it; container rm authzdesk-test-it                             # 終わったら消す
+```
+
+試験は、先に OpenFGA へ直に（cache を使う一貫で）訊いて覚えさせ、tuple を外し、cache がまだ true を返すことを確かめてから、authzdesk の答えが false かを見る。authzdesk が `HIGHER_CONSISTENCY` を付けなければ赤くなる。
+
 ## 置き場所
 
 | 所 | 中身 |
 |---|---|
-| `crates/core/` | 型と、OpenFGA に依らない決まり（package `authzdesk-core`。server と CLI が共に使う。今は版だけ） |
-| `crates/server/` | server（package `authzdesk-server`・lib `authzdesk`・binary `authzdesk-server`）。`src/config.rs` 設定・`src/guard.rs` 入口の守り・`src/errors.rs` 断る答えの形・`src/lib.rs` 道（`/`・`/healthz`） |
+| `crates/core/` | 型と、OpenFGA に依らない決まり（package `authzdesk-core`。server と CLI が共に使う。資格の鍵と hash・区分の名の頭） |
+| `crates/server/` | server（package `authzdesk-server`・lib `authzdesk`・binary `authzdesk-server`）。`src/config.rs` 設定・`src/guard.rs` 入口の守り・`src/errors.rs` 断る答えの形・`src/auth.rs` 資格・`src/api.rs` 判定の handler・`src/check.rs` 背圧と締め切り・`src/decider.rs` OpenFGA に訊く所・`src/db.rs` 置き場（SQLite。`migrations/`）・`src/generated.rs` 骨の包み・`src/lib.rs` 道 |
 | `crates/cli/` | 登録の命令（package `authzdesk-cli`・binary `authzdesk`。今は `--version` だけ） |
 | `crates/authzdesk-sdk/` | 定義（`model/`）から smithy-rs が作った server の骨（手で直さない。`ci/gen.sh` で作り直す。既定の cargo の命令からは外してある） |
 | `bench/` | 速さの測り（`ceiling.sh` OpenFGA の天井・`seed.py` その data）。本の「速さの測り」 |
@@ -51,7 +68,8 @@ mdbook build docs                                                  # この本�
 | 層 | 中身 | 在り処 |
 |---|---|---|
 | 受け入れ | 本物の binary を空いた port で起こし、HTTP で叩く（起きる・待ち受けられなければ起きない・守りが断った要求を記録に残す・止める合図で終わる）。命令の binary を起こして終了コードと出力を見る | `crates/server/tests/server.rs`・`crates/cli/tests/cli.rs` |
-| 道筋 | Router を直に呼ぶ | `crates/server/tests/` の `guard.rs`（守りの層・入口・無い道）・`health.rs`（道具は `crates/server/tests/common/`） |
+| 道筋 | Router を直に呼ぶ（判定の係は偽の物） | `crates/server/tests/` の `guard.rs`（守りの層・入口・無い道）・`health.rs`・`check.rs`（資格・よその区分・定義の検査・一括・背圧と締め切り。道具は `crates/server/tests/common/`） |
+| 結合 | 本物の OpenFGA（check の cache を有効）に当てる | `crates/server/tests/openfga.rs`（`#[ignore]`。CI の job `openfga`） |
 | 単体 | 外に触らない純な関数（設定の読み方 `src/config.rs`） | 各 file の `#[cfg(test)]` |
 | release の版 | tag と `Cargo.toml` の版・`CHANGELOG.md` の節の突き合わせを、通る形と落ちる形で打つ | `ci/test-check-release-version.sh`（CI の job `test`） |
 

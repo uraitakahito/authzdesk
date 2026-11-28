@@ -68,6 +68,46 @@ jobs:
       - run: ci/gen.sh --diff
       # 骨の中の、定義の例（httpRequestTests・httpResponseTests）から作った試験。
       - run: cargo test --locked -p authzdesk_sdk
+  openfga:
+    # 本物の OpenFGA に当てる試験（tests/openfga.rs と、binary を起こす tests/server.rs）。どちらも #[ignore] なので、ここで --ignored で流す。
+    # OpenFGA は step の docker run で起こす（services は image に run の引数を渡せない。image に CMD が無い）。
+    # check の cache を有効にして起こす: 外した権限が次の要求から効くことを、cache が覚えた true に負けずに見るため。
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      FGA_VERSION: 0.8.2
+      FGA_SHA256: e48c4a73cf68031fe9fc0827f1462a9b2d6981e3d2e9b82f1e1c2e120c293443
+      # openfga/openfga:v1.10.2 の manifest list の digest（段 1c で測った物と同じ）。
+      OPENFGA_IMAGE: openfga/openfga:v1.10.2@sha256:5f53b133cb310f9014c4f85b702ce488b8fbd625933b86de0c54365e9f5e9139
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
+      - name: fga を入れる（版と checksum を固定）
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/fga.tar.gz" \
+            "https://github.com/openfga/cli/releases/download/v${FGA_VERSION}/fga_${FGA_VERSION}_linux_amd64.tar.gz"
+          echo "${FGA_SHA256}  $RUNNER_TEMP/fga.tar.gz" | sha256sum -c -
+          sudo tar -xzf "$RUNNER_TEMP/fga.tar.gz" -C /usr/local/bin fga
+      - name: OpenFGA を起こす（memory の datastore・check の cache を有効・長い TTL）
+        run: |
+          docker run -d --name openfga -p 127.0.0.1:8080:8080 -p 127.0.0.1:8081:8081 \
+            -e OPENFGA_CHECK_QUERY_CACHE_ENABLED=true -e OPENFGA_CHECK_QUERY_CACHE_TTL=300s \
+            -e OPENFGA_CHECK_ITERATOR_CACHE_ENABLED=true \
+            "$OPENFGA_IMAGE" run --playground-enabled=false
+          for _ in $(seq 30); do curl -fs http://127.0.0.1:8080/healthz && break; sleep 1; done
+          curl -fs http://127.0.0.1:8080/healthz
+      - name: store と model を作る（fga/model.fga）
+        run: |
+          fga store create --api-url http://127.0.0.1:8080 --name authzdesk-it --model fga/model.fga > "$RUNNER_TEMP/store.json"
+          {
+            echo "AUTHZDESK_TEST_OPENFGA_URL=http://127.0.0.1:8081"
+            echo "AUTHZDESK_TEST_OPENFGA_STORE_ID=$(jq -r .store.id "$RUNNER_TEMP/store.json")"
+            echo "AUTHZDESK_TEST_OPENFGA_MODEL_ID=$(jq -r .model.authorization_model_id "$RUNNER_TEMP/store.json")"
+          } >> "$GITHUB_ENV"
+      - run: cargo test --locked -p authzdesk-server -- --ignored
+      - if: failure()
+        run: docker logs openfga | tail -50
   advisories:
     runs-on: ubuntu-latest
     steps:

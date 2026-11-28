@@ -45,4 +45,10 @@ API は Smithy で定義する（repo の `model/`）。castlist と同じく、
 - 誤りの本文は `message`・`code`（字の鍵）・`values` の形。400（定義に合わない本文）だけは smithy の形（`message`・`fieldList`）で、`code` を持たない（castlist と同じ）。
 - 主体の形は `user:idp/<sub>` か `actor:<UUID>`、区分の名は `<使い手>/<組>/<区分>`（251 字まで。OpenFGA の object の上限 256 字から `area:` を引いた長さ。組の名は `.` で始めない）。関係は `can_view`・`can_edit`・`can_manage` だけ（`viewer` などの元の関係は訊けない）。
 
-判定の道を server に付けるのは段 2。今の server は `/healthz` と、画面がまだ無いことを書いた入口（`/`）だけを答える。
+### 判定の決まり
+
+- **資格**: authzdesk は鍵の SHA-256 の hash だけを持ち（SQLite の `AUTHZDESK_DB`）、問いのたびに引く（覚えない）。やめた鍵は、次の要求から 401。鍵を出す命令（`authzdesk key issue`）は段 3 で足す。
+- **一貫**: 毎回 `HIGHER_CONSISTENCY` で訊く。一括は OpenFGA の `BatchCheck` を 1 回呼び、答えを問いの番号（`correlation_id`）で並べ直す。OpenFGA の check の cache は既定（無効）のままでよい（`HIGHER_CONSISTENCY` は cache を通らない）。
+- **背圧**: 受け入れの件数（一括は件数で数える）が上限（既定 256）を越えれば、待たずに 503 `errors.overloaded`。OpenFGA に同時に訊く件数も上限（既定 100。一括の 50 件より大きくする）で絞り、空くまで待つ。使い手ごとの枠は無い（1 つの使い手が上限を使い切ると、ほかの使い手も 503 になる。2 つ目の使い手を足す時に見直す）。
+- **締め切り**: 受けてから 1.5 秒（既定）。枠の待ちで尽きれば 503 `errors.overloaded`、OpenFGA の答えの待ちで尽きれば 503 `errors.unavailable`。使い手の時間切れ（Web Capture の capture-ledger は 2 秒）より短くしてあるので、使い手は自分の時間切れでなく、503 の印で「判定できない」を知る。
+- **アクターの主体**（`actor:<UUID>`）: castlist から役割を引いて問いに渡すのは、柵の使い手を足す時（まだ支えていない）。今はみな `allowed: false` になる（「許さない」と「まだ支えていない」が同じ答えになる）。訊かれたら、記録（stdout）に使い手と区分を 1 行残す。
