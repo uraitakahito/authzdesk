@@ -1,0 +1,28 @@
+model
+  schema 1.1
+
+# まだ空の実装（型と関係の名だけ。関係の間の決まりは、段 1b の assertion の後に足す）。
+
+type user
+
+type actor
+
+type app
+
+type tenant
+  relations
+    define app: [app]
+    define manager: [user, actor_role#member]
+
+type area
+  relations
+    define tenant: [tenant]
+    define viewer: [user, actor_role#member]
+    define editor: [user, actor_role#member]
+    define can_view: viewer
+    define can_edit: editor
+    define can_manage: [user]
+
+type actor_role
+  relations
+    define member: [actor]
