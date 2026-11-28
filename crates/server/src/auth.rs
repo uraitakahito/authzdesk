@@ -39,8 +39,8 @@ pub async fn auth(
             next.run(request).await
         }
         Ok(Ok(None)) => unauthorized(),
-        // 締め切りまでに表を引けない（接続が空かない）: 混んでいる。
-        Err(_) => reply(
+        // 締め切りまでに表を引けない・接続を待ちきれない（接続が空かない）: 混んでいる（表を読めないのではない）。
+        Err(_) | Ok(Err(sqlx::Error::PoolTimedOut)) => reply(
             StatusCode::SERVICE_UNAVAILABLE,
             "Unavailable",
             &Text::new("errors.overloaded"),
