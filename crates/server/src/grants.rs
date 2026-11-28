@@ -12,7 +12,10 @@ use std::time::Duration;
 use crate::db::{Db, PendingError};
 use crate::decider::{Answer, Decider, Question, Tuple, Tuples};
 
-/// 照らし直しが見る「未」の行の、置いてからの長さの下限（書き込みの時間切れより長く。書いている途中の行を決めない）。
+/// tuple の読み書き（OpenFGA の Read・Write）の時間切れ。
+pub const TUPLE_TIMEOUT: Duration = Duration::from_secs(10);
+/// 照らし直しが見る「未」の行の、置いてからの長さの下限。tuple の読み書きの時間切れ（[`TUPLE_TIMEOUT`]）より十分長く
+/// する（付け外しは、読み・書き・決めるの 3 つを時間切れの内に終えるか、誤りで終わる。書いている途中の行を決めない）。
 pub const RECONCILE_MIN_AGE: Duration = Duration::from_secs(30);
 /// 照らし直しの間合いの既定。
 pub const RECONCILE_EVERY: Duration = Duration::from_secs(60);
@@ -63,6 +66,7 @@ pub struct Grants {
     db: Db,
     decider: Arc<dyn Decider>,
     tuples: Arc<dyn Tuples>,
+    tuple_timeout: Duration,
 }
 
 impl std::fmt::Debug for Grants {
@@ -80,7 +84,15 @@ impl Grants {
             db,
             decider,
             tuples,
+            tuple_timeout: TUPLE_TIMEOUT,
         }
+    }
+
+    /// tuple の読み書きの時間切れを替える（試験が短くする）。
+    #[must_use]
+    pub fn with_tuple_timeout(mut self, timeout: Duration) -> Self {
+        self.tuple_timeout = timeout;
+        self
     }
 
     /// 人 `by`（`user:idp/<sub>`）が、区分 `area` の `relation`（viewer・editor）を `subject` に付ける・外す。

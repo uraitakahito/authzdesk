@@ -81,6 +81,8 @@ pub struct FakeTuples {
     /// 書いた後に誤りを返す（OpenFGA には書けたのに、client が時間切れになった形）。
     pub lose_reply: std::sync::atomic::AtomicBool,
     pub writes: AtomicUsize,
+    /// この tuple の在る無しを読むと、OpenFGA が問いの誤り（InvalidArgument）を返す形にする。
+    pub bad_read: std::sync::Mutex<Option<authzdesk::decider::Tuple>>,
 }
 
 impl FakeTuples {
@@ -139,7 +141,15 @@ impl authzdesk::decider::Tuples for FakeTuples {
         &'a self,
         tuple: &'a authzdesk::decider::Tuple,
     ) -> BoxFuture<'a, Result<bool, Unreachable>> {
-        Box::pin(async move { Ok(self.set.lock().unwrap().contains(tuple)) })
+        Box::pin(async move {
+            if self.bad_read.lock().unwrap().as_ref() == Some(tuple) {
+                return Err(Unreachable {
+                    code: "InvalidArgument".to_owned(),
+                    message: "偽: 読めない tuple".to_owned(),
+                });
+            }
+            Ok(self.set.lock().unwrap().contains(tuple))
+        })
     }
     fn write<'a>(
         &'a self,

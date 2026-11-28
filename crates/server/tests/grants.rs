@@ -261,15 +261,13 @@ async fn 同じ_tuple_の付け外しの途中は_断る() {
         tokio::spawn(async move { grants.change(Op::Grant, MANAGER, AREA, "viewer", BOB).await })
     };
     tokio::time::sleep(Duration::from_millis(100)).await;
-    // server の付け外し（外す）も、別の接続（命令）が置く「未」も、同じ index で断られる。
+    // server の付け外し（外す）も、記録の「未」を置く道も、同じ index で断られる（別の接続は下の試験）。
     assert_eq!(
         s.grants
             .change(Op::Revoke, MANAGER, AREA, "viewer", BOB)
             .await,
         Err(GrantError::Busy)
     );
-    let other = Db::open(":memory:").await.unwrap();
-    drop(other);
     assert!(matches!(
         s.db.insert_pending("cli:test", "revoke", BOB, "viewer", OBJECT)
             .await,
@@ -454,4 +452,135 @@ async fn 鍵は使い手の登録の後に出し_判定の資格になる() {
             .unwrap(),
         None
     );
+}
+
+#[tokio::test]
+async fn tuple_の読み書きが時間切れになれば_unavailable_で返り_未が残る() {
+    let s = setup(FakeTuples {
+        write_delay: Duration::from_secs(5),
+        ..FakeTuples::default()
+    })
+    .await;
+    let grants = s
+        .grants
+        .clone()
+        .with_tuple_timeout(Duration::from_millis(200));
+    let started = std::time::Instant::now();
+    let e = grants.change(Op::Grant, MANAGER, AREA, "viewer", BOB).await;
+    assert!(matches!(e, Err(GrantError::Unavailable(_))), "{e:?}");
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "{:?}",
+        started.elapsed()
+    );
+    assert_eq!(s.db.log(1).await.unwrap()[0].state, "pending");
+}
+
+#[tokio::test]
+async fn 照らしが先に決めた後に_書き込みの答えが落ちても_読み直して直す() {
+    let s = setup(FakeTuples {
+        write_delay: Duration::from_millis(400),
+        ..FakeTuples::default()
+    })
+    .await;
+    // 書けたのに答えが来ない形。
+    s.tuples.lose_reply.store(true, Ordering::SeqCst);
+    let writing = {
+        let grants = s.grants.clone();
+        tokio::spawn(async move { grants.change(Op::Grant, MANAGER, AREA, "viewer", BOB).await })
+    };
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(s.grants.reconcile(Duration::ZERO).await, Ok(1));
+    assert_eq!(s.db.log(1).await.unwrap()[0].state, "abandoned");
+    let e = writing.await.unwrap();
+    assert!(matches!(e, Err(GrantError::Unavailable(_))), "{e:?}");
+    // OpenFGA には在るので、記録も済みに直っている（照らしは、もう未でない行を見ない）。
+    assert!(s.tuples.has(BOB, "viewer", OBJECT));
+    assert_eq!(s.db.log(1).await.unwrap()[0].state, "done");
+}
+
+#[tokio::test]
+async fn 照らしは_読めない行があっても_後ろの行を決める() {
+    let s = setup(FakeTuples::default()).await;
+    s.tuples.fail_write.store(true, Ordering::SeqCst);
+    // 古い方の行（読めない）と、新しい方の行。
+    let _ = s
+        .grants
+        .change(Op::Grant, MANAGER, AREA, "viewer", BOB)
+        .await;
+    tokio::time::sleep(Duration::from_millis(5)).await;
+    let _ = s
+        .grants
+        .change(Op::Grant, MANAGER, AREA, "editor", BOB)
+        .await;
+    s.tuples.fail_write.store(false, Ordering::SeqCst);
+    *s.tuples.bad_read.lock().unwrap() = Some(authzdesk::decider::Tuple {
+        subject: BOB.to_owned(),
+        relation: "viewer".to_owned(),
+        object: OBJECT.to_owned(),
+    });
+    assert_eq!(s.grants.reconcile(Duration::ZERO).await, Ok(1));
+    let rows = s.db.log(2).await.unwrap();
+    assert_eq!(
+        (rows[0].relation.as_str(), rows[0].state.as_str()),
+        ("editor", "abandoned")
+    );
+    assert_eq!(
+        (rows[1].relation.as_str(), rows[1].state.as_str()),
+        ("viewer", "pending")
+    );
+}
+
+#[tokio::test]
+async fn 形の違う区分の名は_openfga_に訊く前に_400() {
+    let s = setup(FakeTuples::default()).await;
+    for area in [
+        "webcapture/acme/Bad Name",
+        "webcapture/_acme/x",
+        "webcapture",
+        "",
+    ] {
+        let e = s
+            .grants
+            .change(Op::Grant, MANAGER, area, "viewer", BOB)
+            .await;
+        assert!(matches!(e, Err(GrantError::Invalid(_))), "{area}: {e:?}");
+    }
+}
+
+#[tokio::test]
+async fn 組の名は_定義と同じ形だけを受ける() {
+    let s = setup(FakeTuples::default()).await;
+    for tenant in ["webcapture/_acme", "webcapture/.acme"] {
+        assert!(
+            matches!(
+                s.registry.add_tenant(tenant, "idp:x").await,
+                Err(RegistryError::Invalid(_))
+            ),
+            "{tenant}"
+        );
+    }
+    assert_eq!(
+        s.registry.add_tenant("webcapture/-x_y.z", "idp:x").await,
+        Ok(Added::New)
+    );
+}
+
+#[tokio::test]
+async fn 別の接続が置いた未も_同じ_index_で断られる() {
+    let path = std::env::temp_dir().join(format!("authzdesk-grants-{}.db", std::process::id()));
+    let path = path.to_string_lossy().into_owned();
+    let _ = tokio::fs::remove_file(&path).await;
+    let a = Db::open(&path).await.unwrap();
+    let b = Db::open(&path).await.unwrap();
+    a.insert_pending("user:idp/m", "grant", BOB, "viewer", OBJECT)
+        .await
+        .ok()
+        .unwrap();
+    assert!(matches!(
+        b.insert_pending("cli:test", "revoke", BOB, "viewer", OBJECT)
+            .await,
+        Err(authzdesk::db::PendingError::Busy)
+    ));
+    let _ = tokio::fs::remove_file(&path).await;
 }

@@ -137,8 +137,10 @@ fn 使い手と鍵の命令は_openfga_無しで通り_鍵は_1_度だけ出る(
     assert!(stdout(&out).contains("やめた"), "{out:?}");
     let out = run_with(&env, &["key", "list", "webcapture"]);
     assert!(stdout(&out).contains("やめた"), "{out:?}");
-    // 使い手の無い鍵は出さない。
+    // 使い手の無い鍵は出さず、一覧も 1 で終わる（打ち間違いを「鍵が無い」と取り違えない）。
     let out = run_with(&env, &["key", "issue", "nope"]);
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    let out = run_with(&env, &["key", "list", "nope"]);
     assert_eq!(out.status.code(), Some(1), "{out:?}");
     let _ = std::fs::remove_file(&db);
 }
