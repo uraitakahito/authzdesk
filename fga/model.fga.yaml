@@ -11,6 +11,10 @@ tuples:
   - user: tenant:webcapture/acme
     relation: tenant
     object: area:webcapture/acme/robots-exemptions
+  # 同じ組 acme の 2 つ目の区分（区分をまたいで漏れないかを見る）。
+  - user: tenant:webcapture/acme
+    relation: tenant
+    object: area:webcapture/acme/other
   # 別の組 beta と、その区分。
   - user: app:webcapture
     relation: app
@@ -59,6 +63,28 @@ tests:
     check:
       - user: user:idp/manager-a
         object: area:webcapture/acme/robots-exemptions
+        assertions:
+          can_view: true
+          can_edit: true
+          can_manage: true
+  - name: 区分に付けた閲覧・編集は、同じ組の別の区分に漏れない
+    check:
+      - user: user:idp/viewer-a
+        object: area:webcapture/acme/other
+        assertions:
+          can_view: false
+          can_edit: false
+          can_manage: false
+      - user: user:idp/editor-a
+        object: area:webcapture/acme/other
+        assertions:
+          can_view: false
+          can_edit: false
+          can_manage: false
+  - name: 組の管理者は、組の区分のどれにも効く
+    check:
+      - user: user:idp/manager-a
+        object: area:webcapture/acme/other
         assertions:
           can_view: true
           can_edit: true
