@@ -42,7 +42,7 @@ token の確かめ（access token だけを使う）:
 - 区分の画面では、付いている人のうち組の群に居ない人に「群に居ない」の印を出す（名が分からないので `sub` を出す）。群から外れた人を消すのは、管理者の手。
 - 柵の使い手（`--subjects actors`）の区分では、castlist の役割の名を打つ欄も出す（`actor_role:<役割>#member`。群は引かない）。
 - 呼び方は、手元の IdP（Floci）の Cognito の JSON の API: backchannel の origin の `/` に `POST`、`x-amz-target: AWSCognitoIdentityProviderService.ListUsersInGroup`、本文 `{"UserPoolId", "GroupName"}`（続きは `NextToken`）。Floci は署名を見ないので、`Authorization` は署名の形だけの値を送る。IdP に無い群は、人の居ない群として扱う（記録に 1 行残す）。
-- 初めに 1 度、`DescribeUserPool` でプールが在るかを見る。無ければ（`AUTHZDESK_IDP_USER_POOL_ID` の誤り）、区分の画面と付ける form は 503「プールが無い」になる（みなの「群に居ない」に化けさせない）。IdP がその操作を持たない（`UnsupportedOperation`）時は、記録に残して確かめを飛ばす。Floci が `DescribeUserPool` を持つかは、まだ当てて見ていない（手元の受け入れで見る）。
+- 初めに 1 度、`DescribeUserPool` でプールが在るかを見る。無ければ（`AUTHZDESK_IDP_USER_POOL_ID` の誤り）、区分の画面と付ける form は 503「プールが無い」になる（みなの「群に居ない」に化けさせない）。IdP がその操作を持たない（`UnsupportedOperation`）時は、記録に残して確かめを飛ばす。手元の Floci は `DescribeUserPool` を持つ（無いプールには `ResourceNotFoundException` を返す。2026-11-29 に、在るプールを読まない問いで確かめた）。
 - 1 つの群は 20 頁（1 頁は IdP の既定で 60 人まで）まで引く。越えたら打ち切らずに 503「群の人が多すぎる」にする（打ち切った先の人が「群に居ない」に化けないように）。
 - IdP に届かない時の頁には「IdP に届かない」だけを出し、URL や誤りの字は記録（stdout）だけに残す。
 - 本番の IdP（IAM の役割で `ListUsersInGroup` だけを許し、SigV4 で署名する）と、IdP に TLS（https）で行くことは、v0.1.0 に入れない（server が IdP に行く HTTP の client は、http だけを持つ）。
