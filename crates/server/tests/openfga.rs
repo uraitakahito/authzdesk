@@ -59,6 +59,9 @@ fn unique() -> String {
 struct Fixture {
     app: axum::Router,
     key: String,
+    db: Db,
+    grants: authzdesk::grants::Grants,
+    registry: authzdesk::registry::Registry,
     client: OpenFgaServiceClient<Channel>,
     env: Env,
 }
@@ -72,9 +75,13 @@ async fn fixture() -> Fixture {
     db.add_credential("webcapture", &authzdesk_core::credential::key_hash(&key))
         .await
         .unwrap();
+    let openfga = Arc::new(openfga);
+    let grants = authzdesk::grants::Grants::new(db.clone(), openfga.clone(), openfga.clone());
+    let registry = authzdesk::registry::Registry::new(db.clone(), openfga.clone(), grants.clone());
+    registry.add_app("webcapture", "people").await.unwrap();
     let service = authzdesk::Service {
-        db,
-        checker: Checker::new(Arc::new(openfga), Limits::default()),
+        db: db.clone(),
+        checker: Checker::new(openfga, Limits::default()),
     };
     let client = OpenFgaServiceClient::connect(env.url.clone())
         .await
@@ -82,6 +89,9 @@ async fn fixture() -> Fixture {
     Fixture {
         app: authzdesk::app(service),
         key,
+        db,
+        grants,
+        registry,
         client,
         env,
     }
@@ -266,4 +276,108 @@ async fn 一括は_許す_許さない_よその区分_同じ問いを混ぜて�
     let (status, json) = f.post("/api/check", q(&alice, "can_view", &area)).await;
     assert_eq!(status, StatusCode::OK, "{json}");
     assert_eq!(json, json!({"allowed": true}));
+}
+
+/// 組と区分を登録し、管理者を 1 人付ける。（区分の名・管理者）を返す。
+async fn registered(f: &Fixture) -> (String, String) {
+    let id = unique();
+    let tenant = format!("webcapture/{id}");
+    let area = format!("{tenant}/exemptions");
+    let manager = format!("user:idp/{id}-manager");
+    f.registry.add_tenant(&tenant, "idp:it").await.unwrap();
+    f.registry.add_area(&area).await.unwrap();
+    f.registry
+        .set_manager(authzdesk::grants::Op::Grant, &tenant, &manager, "it")
+        .await
+        .unwrap();
+    (area, manager)
+}
+
+#[tokio::test]
+#[ignore = "本物の OpenFGA が要る（CI の job openfga が --ignored で流す）"]
+async fn 付けた人は判定で許され_外すと次の要求から許されない() {
+    use authzdesk::grants::{Op, Settled};
+    let f = fixture().await;
+    let (area, manager) = registered(&f).await;
+    let bob = format!("user:idp/{}-bob", unique());
+    let ask = || json!({"subject": bob, "relation": "can_view", "area": area});
+    assert_eq!(
+        f.post("/api/check", ask()).await.1,
+        json!({"allowed": false})
+    );
+    assert_eq!(
+        f.grants
+            .change(Op::Grant, &manager, &area, "viewer", &bob)
+            .await,
+        Ok(Settled::Done)
+    );
+    assert_eq!(
+        f.post("/api/check", ask()).await.1,
+        json!({"allowed": true})
+    );
+    // 組の管理者は、区分を見る・編集する・管理できる（判定の API の can_manage）。
+    let m = json!({"subject": manager, "relation": "can_manage", "area": area});
+    assert_eq!(f.post("/api/check", m).await.1, json!({"allowed": true}));
+    assert_eq!(
+        f.grants
+            .change(Op::Revoke, &manager, &area, "viewer", &bob)
+            .await,
+        Ok(Settled::Done)
+    );
+    assert_eq!(
+        f.post("/api/check", ask()).await.1,
+        json!({"allowed": false})
+    );
+    let rows = f.db.log(3).await.unwrap();
+    assert_eq!(rows[0].op, "revoke");
+    assert_eq!(rows[0].by, manager);
+    assert_eq!(rows[0].state, "done");
+}
+
+#[tokio::test]
+#[ignore = "本物の OpenFGA が要る（CI の job openfga が --ignored で流す）"]
+async fn 組_x_の管理者は組_y_に書けない() {
+    use authzdesk::grants::{GrantError, Op};
+    let f = fixture().await;
+    let (area_x, manager_x) = registered(&f).await;
+    let (area_y, _) = registered(&f).await;
+    let bob = format!("user:idp/{}-bob", unique());
+    assert_eq!(
+        f.grants
+            .change(Op::Grant, &manager_x, &area_y, "viewer", &bob)
+            .await,
+        Err(GrantError::NotManager)
+    );
+    assert!(
+        f.grants
+            .change(Op::Grant, &manager_x, &area_x, "viewer", &bob)
+            .await
+            .is_ok()
+    );
+}
+
+#[tokio::test]
+#[ignore = "本物の OpenFGA が要る（CI の job openfga が --ignored で流す）"]
+async fn 照らし直しは本物の_tuple_を読んで決める() {
+    let mut f = fixture().await;
+    let (area, _) = registered(&f).await;
+    let object = format!("area:{area}");
+    let there = format!("user:idp/{}-there", unique());
+    let absent = format!("user:idp/{}-absent", unique());
+    // 1 つは OpenFGA に書けていた（答えだけが来なかった）、1 つは書けていなかった「未」。
+    f.write(vec![Fixture::tuple(&there, "viewer", &object)], vec![])
+        .await;
+    let a =
+        f.db.insert_pending("it", "grant", &there, "viewer", &object)
+            .await
+            .ok()
+            .unwrap();
+    let b =
+        f.db.insert_pending("it", "grant", &absent, "viewer", &object)
+            .await
+            .ok()
+            .unwrap();
+    assert!(f.grants.reconcile(std::time::Duration::ZERO).await.unwrap() >= 2);
+    assert_eq!(f.db.log_row(a).await.unwrap().unwrap().state, "done");
+    assert_eq!(f.db.log_row(b).await.unwrap().unwrap().state, "abandoned");
 }

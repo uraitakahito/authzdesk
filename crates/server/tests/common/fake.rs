@@ -70,3 +70,87 @@ pub async fn service(fake: Arc<Fake>, limits: Limits) -> authzdesk::Service {
 pub async fn app() -> axum::Router {
     authzdesk::app(service(Arc::new(Fake::default()), Limits::default()).await)
 }
+
+/// 偽の tuple の置き場（OpenFGA の代わり）。書き込みを遅らせ、落とし、書けたのに誤りを返す（時間切れの形）ことができる。
+#[derive(Default)]
+pub struct FakeTuples {
+    pub set: std::sync::Mutex<std::collections::HashSet<authzdesk::decider::Tuple>>,
+    pub write_delay: Duration,
+    /// 書き込み（消すも）を落とす（OpenFGA には何も書かない）。
+    pub fail_write: std::sync::atomic::AtomicBool,
+    /// 書いた後に誤りを返す（OpenFGA には書けたのに、client が時間切れになった形）。
+    pub lose_reply: std::sync::atomic::AtomicBool,
+    pub writes: AtomicUsize,
+}
+
+impl FakeTuples {
+    pub fn has(&self, subject: &str, relation: &str, object: &str) -> bool {
+        self.set
+            .lock()
+            .unwrap()
+            .contains(&authzdesk::decider::Tuple {
+                subject: subject.to_owned(),
+                relation: relation.to_owned(),
+                object: object.to_owned(),
+            })
+    }
+
+    pub fn put(&self, subject: &str, relation: &str, object: &str) {
+        self.set.lock().unwrap().insert(authzdesk::decider::Tuple {
+            subject: subject.to_owned(),
+            relation: relation.to_owned(),
+            object: object.to_owned(),
+        });
+    }
+
+    async fn change(
+        &self,
+        tuple: &authzdesk::decider::Tuple,
+        add: bool,
+    ) -> Result<(), Unreachable> {
+        self.writes.fetch_add(1, Ordering::SeqCst);
+        tokio::time::sleep(self.write_delay).await;
+        if self.fail_write.load(Ordering::SeqCst) {
+            return Err(Unreachable {
+                code: "Unavailable".to_owned(),
+                message: "偽: 書けない".to_owned(),
+            });
+        }
+        {
+            let mut set = self.set.lock().unwrap();
+            if add {
+                set.insert(tuple.clone());
+            } else {
+                set.remove(tuple);
+            }
+        }
+        if self.lose_reply.load(Ordering::SeqCst) {
+            return Err(Unreachable {
+                code: "DeadlineExceeded".to_owned(),
+                message: "偽: 書けたが答えが来ない".to_owned(),
+            });
+        }
+        Ok(())
+    }
+}
+
+impl authzdesk::decider::Tuples for FakeTuples {
+    fn exists<'a>(
+        &'a self,
+        tuple: &'a authzdesk::decider::Tuple,
+    ) -> BoxFuture<'a, Result<bool, Unreachable>> {
+        Box::pin(async move { Ok(self.set.lock().unwrap().contains(tuple)) })
+    }
+    fn write<'a>(
+        &'a self,
+        tuple: &'a authzdesk::decider::Tuple,
+    ) -> BoxFuture<'a, Result<(), Unreachable>> {
+        Box::pin(self.change(tuple, true))
+    }
+    fn delete<'a>(
+        &'a self,
+        tuple: &'a authzdesk::decider::Tuple,
+    ) -> BoxFuture<'a, Result<(), Unreachable>> {
+        Box::pin(self.change(tuple, false))
+    }
+}
