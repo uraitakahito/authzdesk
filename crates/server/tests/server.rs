@@ -210,16 +210,15 @@ fn 守りが断った要求を_記録に残す() {
     assert_eq!(status, 403);
     let line = server.logged(&["refused", "reason=\"origin\""]);
     assert!(line.contains("http://evil.example"), "{line}");
-    // 断らない要求は、行を残さない。
+    // 断らない要求は、行を残さない。行は別の thread が後から読み足すので、/healthz の後に、残ると分かっている要求を
+    // 目印に送り、その行が来るまで待ってから、/healthz の行が無いことを見る。
     let (status, _) = server.get("/healthz", "127.0.0.1");
     assert_eq!(status, 200);
+    let (status, _) = server.get("/marker", "marker.example");
+    assert_eq!(status, 403);
+    server.logged(&["refused", "marker.example"]);
     let lines = server.lines.lock().unwrap().clone();
-    assert!(
-        !lines
-            .iter()
-            .any(|l| l.contains("path=/healthz") && l.contains("method=GET")),
-        "{lines:#?}"
-    );
+    assert!(!lines.iter().any(|l| l.contains("/healthz")), "{lines:#?}");
 }
 
 #[test]

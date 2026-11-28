@@ -14,7 +14,7 @@ fail() {
 expect_hit() {
   local file=$1 err status=0
   err=$("$here/check-wording.sh" "$file" 2>&1 >/dev/null) || status=$?
-  [ "$status" -eq 1 ] || fail "$file: exit 1 でない（$status）"
+  [ "$status" -eq 1 ] || fail "$file: exit 1 でない（${status}）"
   printf '%s\n' "$err" | grep -qF "$file:3:" || fail "$file: 当たった file と行が出ない: $err"
   printf '%s\n' "$err" | grep -q '^NG: 公開する字に' || fail "$file: NG の行が出ない: $err"
 }
@@ -36,6 +36,11 @@ printf '# 見張りの試し\n\nmacOS でも動く。ラベルで絞り込む。
 # 見る file が無ければ exit 1。
 status=0
 "$here/check-wording.sh" "$tmp/nothing-here" >/dev/null 2>&1 || status=$?
-[ "$status" -eq 1 ] || fail "見る file が無いのに exit 1 でない（$status）"
+[ "$status" -eq 1 ] || fail "見る file が無いのに exit 1 でない（${status}）"
 
-echo "ok: 字の見張りは、悪い例 3 つと空白のある path を当て、当たらない file を通す"
+# 見る path の 1 つが無ければ、ほかが在っても exit 1。
+status=0
+"$here/check-wording.sh" "$tmp/good.md" "$tmp/nothing-here" >/dev/null 2>&1 || status=$?
+[ "$status" -eq 1 ] || fail "無い path が混ざっているのに exit 1 でない（${status}）"
+
+echo "ok: 字の見張りは、悪い例 3 つと空白のある path を当て、当たらない file を通し、無い path を断る"
