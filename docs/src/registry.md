@@ -2,7 +2,7 @@
 
 ## 登録の命令
 
-登録は、binary `authzdesk`（登録の命令）でする。server と同じ環境変数（`AUTHZDESK_DB`・`AUTHZDESK_OPENFGA_*`）で、置き場（SQLite）と OpenFGA に当たる。container で動かす時は、authzdesk の container の中で打つ（起こし方と打ち方は段 5 の「動かす」）。
+登録は、binary `authzdesk`（登録の命令）でする。server と同じ環境変数（`AUTHZDESK_DB`・`AUTHZDESK_OPENFGA_*`）で、置き場（SQLite）と OpenFGA に当たる。container で動かす時は、authzdesk の container の中で打つ（起こし方と打ち方は「[動かす](run.md)」）。
 
 | 命令 | する事 |
 |---|---|
@@ -44,3 +44,37 @@
 - 記録の行は消さない。同じ tuple の付け外しは 1 本ずつ（「未」の行が在る間に、server か命令が同じ tuple を付け外すと断る）。
 - **照らし直し**: server は、起きた時と `AUTHZDESK_RECONCILE_SECS`（既定 60 秒）ごとに、置いてから 30 秒たった「未」の行を、OpenFGA の tuple の在る無しで決める（書けていれば済み、書けていなければやめた）。書いている途中の行は決めない（30 秒は、読み書きの時間切れ 10 秒より十分長い）。もし照らしが先に決めた後に書き終えたら（書き込みが誤って終わった時も）、書いた側が読み直して、OpenFGA と合う方に直す（訳を `note` に残す）。読めない行（OpenFGA が問いの誤りを返す）が在っても、その行を「未」のまま残して後ろの行を決める（OpenFGA に届かない時は、その回を止めて次の回にする）。
 - 付け外しの HTTP の道と画面は「画面とサインイン」（`POST /grant`・`POST /revoke`。人のサインインの後ろ）。
+
+## 照らしで飛ばした行を手で決める
+
+照らし直しが読めずに飛ばした行は「未」のまま残り、同じ tuple の付け外しを止め続ける（その tuple は、手で決めるまで、画面でも命令でも「同じ tuple の付け外しが途中」で断られる）。決まって読めない行は、model を替えた時（行の関係や型が新しい model に無い）などに起きる。決める命令は v0.1.0 に無いので、DevOps Engineer 担当が、止める間（使い手に前もって知らせる）を取って、手で決める（v0.1.0 の後で、決める命令を足すかを決める）。
+
+1. 見つける: `container logs authzdesk.box` で、`照らし直しで読めない行（未のまま。次の行へ）` の行の `id=` と `error=` を控える（回ごとに `照らし直しで決められなかった行がある` の行も出る）。
+2. 止める: `container stop authzdesk.box`（止めている間、判定と画面は届かない）。
+3. DB を開く: 使い捨ての container に volume を付け、`sqlite3` で行を見る（authzdesk の image は空なので、中に `sqlite3` は無い）。
+
+   ```sh
+   container run --rm -it -v authzdesk-data:/data docker.io/library/alpine:3.22 sh
+   # ここから container の中
+   apk add --no-cache sqlite curl
+   sqlite3 /data/authzdesk.db "SELECT id, at, by, op, subject, relation, object, state FROM grant_log WHERE id = <id>"
+   ```
+
+4. OpenFGA と照らす: 同じ container（同じ default の network）から、行の `subject`・`relation`・`object` の字のままで、tuple が在るかを読む（`tuples` が空でなければ在る）。
+
+   ```sh
+   curl -s -X POST -H 'Authorization: Bearer <OpenFGA の鍵>' -H 'Content-Type: application/json' \
+     --data '{"tuple_key":{"user":"<subject>","relation":"<relation>","object":"<object>"}}' \
+     http://authzdesk-openfga.box:8080/stores/<store>/read
+   ```
+
+   ここでも読めない（照らしと同じ誤りが出る）時は、今の model ではその tuple は判定に効かないので、`abandoned` にし、誤りの字を `note` に残す。
+
+5. 決める: 照らし直しと同じ決まりで、`op` が `grant` で在る・`revoke` で無いなら `done`、ほかは `abandoned`。`state = 'pending'` の行だけを替え、行は消さず、ほかの列も替えない。`note` に、手で決めたことと誰が決めたかと訳を残す。
+
+   ```sh
+   sqlite3 /data/authzdesk.db "UPDATE grant_log SET state = '<done か abandoned>', settled_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), note = '手で決めた（<名>。<訳>）' WHERE id = <id> AND state = 'pending'"
+   sqlite3 /data/authzdesk.db "SELECT id, state, settled_at, note FROM grant_log WHERE id = <id>"
+   ```
+
+6. 戻す: container を出て（`exit`）、`container start authzdesk.box` を打ち、「[動かす](run.md)」の「確かめる」をする。次の照らし直しの回（既定 60 秒）の後に、1 の行がもう出ないことを見る。`abandoned` にした付け外しを、改めて要るなら、画面か命令でし直す。
