@@ -1,7 +1,7 @@
 //! authzdesk の登録の命令（binary authzdesk）。server と同じ環境変数（`AUTHZDESK_DB`・`AUTHZDESK_OPENFGA_*`）で、
 //! 置き場（SQLite）と OpenFGA に当たる（container の中で `container exec authzdesk.box authzdesk …`）。
 //!
-//! 終わり方: 0 = 足した・もう在った（流し直してよい）／ 2 = 使い方・名や値の形の誤り／ 1 = 前に要る登録が無い・
+//! 終わり方: 0 = 足した・もう在った（流し直してよい）／ 2 = 使い方・名や値の形の誤り・前の登録と食い違う／ 1 = 前に要る登録が無い・
 //! 同じ tuple の付け外しが途中・DB か OpenFGA に届かない。
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -208,6 +208,15 @@ async fn run(args: &[&str]) -> Result<(), Fail> {
         }
         ["key", "list", app] => {
             let db = open_db().await?;
+            // 打ち間違いを「鍵が 1 本も無い」と取り違えない。
+            if db
+                .app_subjects(app)
+                .await
+                .map_err(|e| Fail::Runtime(e.to_string()))?
+                .is_none()
+            {
+                return Err(Fail::Runtime(format!("使い手 {app} が無い")));
+            }
             let rows = db
                 .credentials(app)
                 .await

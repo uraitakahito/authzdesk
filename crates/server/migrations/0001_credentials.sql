@@ -1,5 +1,5 @@
 -- 使い手の資格（authzdesk が出す鍵）。鍵そのものは持たず、SHA-256 の hash だけを持つ（authzdesk-core の credential）。
--- 出す・やめるのは登録の命令（段 3 の authzdesk key issue・key rotate）。判定の API は、やめていない鍵の hash だけを受ける。
+-- 出す・やめるのは登録の命令（authzdesk key issue・key revoke）。判定の API は、やめていない鍵の hash だけを受ける。
 CREATE TABLE credentials (
     id INTEGER PRIMARY KEY,
     app TEXT NOT NULL,

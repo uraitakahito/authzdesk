@@ -35,22 +35,14 @@ pub struct Registry {
     grants: Grants,
 }
 
-/// 使い手の名・区分の名の 1 節（英小文字・数字・-。63 字まで）。
+/// 使い手の名・区分の名の 1 節（定義の pattern と同じ。core の 1 か所で見る）。
 fn segment(s: &str) -> bool {
-    !s.is_empty()
-        && s.len() <= 63
-        && s.bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
-        && !s.starts_with('-')
+    authzdesk_core::area::valid_segment(s)
 }
 
-/// 組の名の節（`.` で始めない。英数字・.・_・-。123 字まで。定義の区分の名の pattern と同じ）。
+/// 組の名の節（`.` と `_` で始めない。定義の区分の名の pattern と同じ）。
 fn tenant_segment(s: &str) -> bool {
-    !s.is_empty()
-        && s.len() <= 123
-        && !s.starts_with('.')
-        && s.bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+    authzdesk_core::area::valid_tenant_segment(s)
 }
 
 fn db_err(e: sqlx::Error) -> RegistryError {
@@ -59,6 +51,19 @@ fn db_err(e: sqlx::Error) -> RegistryError {
 
 fn fga_err(e: crate::decider::Unreachable) -> RegistryError {
     RegistryError::Unavailable(format!("OpenFGA: {}: {}", e.code, e.message))
+}
+
+/// OpenFGA に tuple を書く（時間切れを付ける。付け外しと同じ長さ）。
+async fn write_tuple(tuples: &dyn Tuples, tuple: &Tuple) -> Result<(), RegistryError> {
+    tokio::time::timeout(crate::grants::TUPLE_TIMEOUT, tuples.write(tuple))
+        .await
+        .map_err(|_| {
+            RegistryError::Unavailable(format!(
+                "OpenFGA: {} 秒で書けない",
+                crate::grants::TUPLE_TIMEOUT.as_secs()
+            ))
+        })?
+        .map_err(fga_err)
 }
 
 impl Registry {
@@ -125,14 +130,15 @@ impl Registry {
             )));
         }
         // OpenFGA を先に書く（表に在っても書く。流し直しで欠けを直す）。
-        self.tuples
-            .write(&Tuple {
+        write_tuple(
+            self.tuples.as_ref(),
+            &Tuple {
                 subject: format!("app:{app}"),
                 relation: "app".to_owned(),
                 object: format!("tenant:{tenant}"),
-            })
-            .await
-            .map_err(fga_err)?;
+            },
+        )
+        .await?;
         match self
             .db
             .add_tenant(tenant, app, groups)
@@ -169,14 +175,15 @@ impl Registry {
                 "組 {tenant} が無い（先に tenant add）"
             )));
         }
-        self.tuples
-            .write(&Tuple {
+        write_tuple(
+            self.tuples.as_ref(),
+            &Tuple {
                 subject: format!("tenant:{tenant}"),
                 relation: "tenant".to_owned(),
                 object: format!("area:{area}"),
-            })
-            .await
-            .map_err(fga_err)?;
+            },
+        )
+        .await?;
         if self.db.add_area(area, &tenant).await.map_err(db_err)? {
             Ok(Added::New)
         } else {
@@ -222,7 +229,7 @@ impl Registry {
             .ok_or_else(|| RegistryError::Missing(format!("使い手 {app} が無い")))?;
         check_subject(&subjects, subject).map_err(|e| match e {
             GrantError::Invalid(why) => RegistryError::Invalid(why),
-            other => RegistryError::Unavailable(format!("{other:?}")),
+            other => RegistryError::Unavailable(other.to_string()),
         })?;
         let tuple = Tuple {
             subject: subject.to_owned(),
@@ -234,7 +241,7 @@ impl Registry {
             .await
             .map_err(|e| match e {
                 GrantError::Busy => RegistryError::Busy,
-                other => RegistryError::Unavailable(format!("{other:?}")),
+                other => RegistryError::Unavailable(other.to_string()),
             })
     }
 

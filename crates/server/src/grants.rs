@@ -104,6 +104,11 @@ impl Grants {
         relation: &str,
         subject: &str,
     ) -> Result<Settled, GrantError> {
+        // 0. 区分の名の形（定義と同じ形。区分の在る無しは漏らさない）。形の違う名を OpenFGA に送ると、問いの誤りが
+        //    「届かない」（送り直せ）に化けるので、先に断る。
+        if !authzdesk_core::area::valid(area) {
+            return Err(GrantError::Invalid(format!("区分の名の形が違う: {area}")));
+        }
         // 1. する人が、区分を管理しているか（強い一貫）。
         let asked = [Question {
             subject: by.to_owned(),
@@ -176,21 +181,16 @@ impl Grants {
                 PendingError::Busy => GrantError::Busy,
                 PendingError::Db(e) => GrantError::Unavailable(e.to_string()),
             })?;
-        let unreachable = |e: crate::decider::Unreachable| {
-            tracing::warn!(id, code = %e.code, error = %e.message, "付け外しを OpenFGA に書けない（未のまま。照らし直しが決める）");
-            GrantError::Unavailable(format!("{}: {}", e.code, e.message))
+        let before = match self.exists(tuple).await {
+            Ok(b) => b,
+            Err(e) => return Err(self.failed(id, op, tuple, None, e).await),
         };
-        let before = self.tuples.exists(tuple).await.map_err(unreachable)?;
         let changes = match op {
             Op::Grant => !before,
             Op::Revoke => before,
         };
-        if changes {
-            match op {
-                Op::Grant => self.tuples.write(tuple).await,
-                Op::Revoke => self.tuples.delete(tuple).await,
-            }
-            .map_err(unreachable)?;
+        if changes && let Err(e) = self.write(op, tuple).await {
+            return Err(self.failed(id, op, tuple, Some(changes), e).await);
         }
         let (state, settled) = if changes {
             ("done", Settled::Done)
@@ -204,33 +204,89 @@ impl Grants {
             .map_err(|e| GrantError::Unavailable(e.to_string()))?;
         if !set {
             // 照らしが先に決めた（書いている途中で走った）。もう 1 度読んで、OpenFGA と合う方に直す。
-            self.correct(id, op, tuple).await?;
+            self.correct(id, op, tuple, Some(changes)).await?;
         }
         Ok(settled)
     }
 
-    async fn correct(&self, id: i64, op: Op, tuple: &Tuple) -> Result<(), GrantError> {
-        let now = self
-            .tuples
-            .exists(tuple)
-            .await
-            .map_err(|e| GrantError::Unavailable(format!("{}: {}", e.code, e.message)))?;
-        let state = match (op, now) {
-            (Op::Grant, true) | (Op::Revoke, false) => "done",
+    /// tuple の在る無しを、時間切れを付けて読む。
+    async fn exists(&self, tuple: &Tuple) -> Result<bool, String> {
+        match tokio::time::timeout(self.tuple_timeout, self.tuples.exists(tuple)).await {
+            Ok(Ok(b)) => Ok(b),
+            Ok(Err(e)) => Err(format!("{}: {}", e.code, e.message)),
+            Err(_) => Err(format!(
+                "DeadlineExceeded: {} 秒で読めない",
+                self.tuple_timeout.as_secs_f32()
+            )),
+        }
+    }
+
+    /// tuple を、時間切れを付けて書く・消す。
+    async fn write(&self, op: Op, tuple: &Tuple) -> Result<(), String> {
+        let call = async {
+            match op {
+                Op::Grant => self.tuples.write(tuple).await,
+                Op::Revoke => self.tuples.delete(tuple).await,
+            }
+        };
+        match tokio::time::timeout(self.tuple_timeout, call).await {
+            Ok(Ok(())) => Ok(()),
+            Ok(Err(e)) => Err(format!("{}: {}", e.code, e.message)),
+            Err(_) => Err(format!(
+                "DeadlineExceeded: {} 秒で書けない",
+                self.tuple_timeout.as_secs_f32()
+            )),
+        }
+    }
+
+    /// 読み書きが誤った時: 行がまだ「未」なら、そのまま残す（照らし直しが決める）。照らしが先に決めていれば、
+    /// 照らしはもう見ないので、ここで読み直して直してから誤りを返す。
+    async fn failed(
+        &self,
+        id: i64,
+        op: Op,
+        tuple: &Tuple,
+        changes: Option<bool>,
+        error: String,
+    ) -> GrantError {
+        tracing::warn!(id, error = %error, "付け外しを OpenFGA に書けない");
+        if let Ok(Some(row)) = self.db.log_row(id).await
+            && row.state != "pending"
+            && let Err(e) = self.correct(id, op, tuple, changes).await
+        {
+            tracing::warn!(id, error = ?e, "照らしが先に決めた行を、直せなかった");
+        }
+        GrantError::Unavailable(error)
+    }
+
+    /// 照らしが先に決めた行を、OpenFGA の今の在る無しで直す。`changes` は、書く前に読んだ「変える要があったか」
+    /// （分かっていれば、要が無かった時は「変化無し」にする）。
+    async fn correct(
+        &self,
+        id: i64,
+        op: Op,
+        tuple: &Tuple,
+        changes: Option<bool>,
+    ) -> Result<(), GrantError> {
+        let now = self.exists(tuple).await.map_err(GrantError::Unavailable)?;
+        let state = match (op, now, changes) {
+            (Op::Grant, true, Some(false)) | (Op::Revoke, false, Some(false)) => "unchanged",
+            (Op::Grant, true, _) | (Op::Revoke, false, _) => "done",
             _ => "abandoned",
         };
-        tracing::warn!(id, state, "照らしが先に決めた行を、書き終えた後に直した");
+        tracing::warn!(id, state, "照らしが先に決めた行を、書いた側が直した");
         self.db
             .correct(
                 id,
                 state,
-                "照らしが先に決めた後に書き終えたので、読み直して直した",
+                "照らしが先に決めた後に、書いた側が読み直して直した",
             )
             .await
             .map_err(|e| GrantError::Unavailable(e.to_string()))
     }
 
     /// 置いてから `min_age` より長い「未」の行を、OpenFGA の tuple の在る無しで決める。決めた行の数を返す。
+    /// 読めない行は記録に出して次の行に進む（その行は「未」のまま）。OpenFGA に届かない時だけ、回しを止める。
     pub async fn reconcile(&self, min_age: Duration) -> Result<usize, String> {
         let before = time::OffsetDateTime::now_utc()
             - time::Duration::try_from(min_age).map_err(|e| e.to_string())?;
@@ -240,24 +296,37 @@ impl Grants {
             .await
             .map_err(|e| e.to_string())?;
         let mut settled = 0;
+        let mut skipped = 0;
         for row in rows {
             let tuple = Tuple {
                 subject: row.subject.clone(),
                 relation: row.relation.clone(),
                 object: row.object.clone(),
             };
-            let exists = self
-                .tuples
-                .exists(&tuple)
-                .await
-                .map_err(|e| format!("{}: {}", e.code, e.message))?;
+            let exists = match self.exists(&tuple).await {
+                Ok(b) => b,
+                Err(e) if e.starts_with("Unavailable") || e.starts_with("DeadlineExceeded") => {
+                    return Err(format!(
+                        "OpenFGA に届かない（{settled} 行を決め、残りは次の回）: {e}"
+                    ));
+                }
+                Err(e) => {
+                    tracing::warn!(id = row.id, error = %e, "照らし直しで読めない行（未のまま。次の行へ）");
+                    skipped += 1;
+                    continue;
+                }
+            };
             let state = match (row.op.as_str(), exists) {
                 ("grant", true) | ("revoke", false) => "done",
                 _ => "abandoned",
             };
             if self
                 .db
-                .settle(row.id, state, Some("照らし直しで決めた"))
+                .settle(
+                    row.id,
+                    state,
+                    Some("照らし直しで、在る無しから決めた（書いたかは分からない）"),
+                )
                 .await
                 .map_err(|e| e.to_string())?
             {
@@ -265,7 +334,23 @@ impl Grants {
                 settled += 1;
             }
         }
+        if skipped > 0 {
+            tracing::warn!(settled, skipped, "照らし直しで決められなかった行がある");
+        }
         Ok(settled)
+    }
+}
+
+impl std::fmt::Display for GrantError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            GrantError::NotManager => f.write_str("その区分を管理していない"),
+            GrantError::Invalid(why) | GrantError::Unavailable(why) => f.write_str(why),
+            GrantError::NoSuchArea => f.write_str("区分が登録に無い"),
+            GrantError::Busy => {
+                f.write_str("同じ tuple の付け外しが途中（少し待ってから送り直す）")
+            }
+        }
     }
 }
 
