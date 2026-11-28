@@ -15,6 +15,11 @@ if [ "$#" -eq 0 ]; then
   set -- "$root/README.md" "$root/CHANGELOG.md" "$root/docs/src" "$root/crates/core/src" "$root/crates/server/src" "$root/crates/cli/src"
 fi
 
+# 見る path が 1 つでも無ければ止める（find の終了コードは process substitution の中で捨てられるので、先に見る）。
+for p in "$@"; do
+  [ -e "$p" ] || { echo "NG: 見る path が無い: $p" >&2; exit 1; }
+done
+
 # file の名に空白が在っても 1 つずつ渡るように、配列で持つ。
 files=()
 while IFS= read -r -d '' f; do
