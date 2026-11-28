@@ -349,52 +349,90 @@ async fn 一括は件数で数える() {
 }
 
 #[tokio::test]
-async fn 締め切りを過ぎれば_締め切りの内に_503_で_枠の待ちなら_overloaded_答えの待ちなら_unavailable()
- {
+async fn openfga_の答えが締め切りを過ぎれば_締め切りの内に_503_unavailable() {
     let fake = Arc::new(Fake {
         allowed: vec![ALICE.to_owned()],
-        delay: Duration::from_millis(700),
+        delay: Duration::from_secs(3),
         ..Fake::default()
     });
     let limits = Limits {
-        max_inflight: 10,
-        openfga_concurrency: 1,
-        deadline: Duration::from_millis(1000),
+        deadline: Duration::from_millis(500),
+        ..Limits::default()
     };
-    let (app, _, key) = setup(fake.clone(), limits).await;
-    let results = together(
+    let (app, _, key) = setup(fake, limits).await;
+    let started = Instant::now();
+    let (status, _, json) = call(
         &app,
-        &key,
-        vec![("/api/check", question(ALICE, "can_view", AREA)); 3],
+        "/api/check",
+        &question(ALICE, "can_view", AREA),
+        Some(&key),
     )
     .await;
-    // 1 つ目は 700 ms で答える。2 つ目は 700 ms に枠を取り、答えの待ちで 1,000 ms に尽きる（unavailable）。
-    // 3 つ目は枠を待ったまま 1,000 ms に尽きる（overloaded）。403 でも false でもない。
-    assert_eq!(count(&results, StatusCode::OK, ""), 1, "{results:?}");
-    assert_eq!(
-        count(
-            &results,
-            StatusCode::SERVICE_UNAVAILABLE,
-            "errors.unavailable"
-        ),
-        1,
-        "{results:?}"
+    let took = started.elapsed();
+    // 403 でも false でもなく、判定できなかった。
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{json}");
+    assert_eq!(json["code"], "errors.unavailable");
+    assert!(
+        took < Duration::from_millis(900),
+        "締め切りの内に返らない: {took:?}"
+    );
+}
+
+#[tokio::test]
+async fn openfga_の枠を締め切りまでに取れなければ_overloaded() {
+    // 枠を持つ側の締め切りを、待つ側より遅くして、待つ側が枠の待ちで尽きる形を作る（道を通すと締め切りが同じ長さになるので、
+    // 判定の係を直に呼ぶ）。
+    let fake = Arc::new(Fake {
+        allowed: vec![ALICE.to_owned()],
+        delay: Duration::from_millis(1500),
+        ..Fake::default()
+    });
+    let checker = authzdesk::check::Checker::new(
+        fake,
+        Limits {
+            openfga_concurrency: 1,
+            ..Limits::default()
+        },
+    );
+    let q = vec![authzdesk::decider::Question {
+        subject: ALICE.to_owned(),
+        relation: "can_view".to_owned(),
+        area: AREA.to_owned(),
+    }];
+    let holder = {
+        let checker = checker.clone();
+        let q = q.clone();
+        tokio::spawn(async move {
+            checker
+                .decide(
+                    APP,
+                    &q,
+                    tokio::time::Instant::now() + Duration::from_secs(3),
+                    false,
+                )
+                .await
+        })
+    };
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let started = Instant::now();
+    let waiter = checker
+        .decide(
+            APP,
+            &q,
+            tokio::time::Instant::now() + Duration::from_millis(300),
+            false,
+        )
+        .await;
+    assert_eq!(waiter, Err(authzdesk::check::Refusal::Overloaded));
+    assert!(
+        started.elapsed() < Duration::from_millis(600),
+        "{:?}",
+        started.elapsed()
     );
     assert_eq!(
-        count(
-            &results,
-            StatusCode::SERVICE_UNAVAILABLE,
-            "errors.overloaded"
-        ),
-        1,
-        "{results:?}"
+        holder.await.unwrap(),
+        Ok(vec![authzdesk::check::Outcome::Allowed(true)])
     );
-    for (_, _, took) in &results {
-        assert!(
-            *took < Duration::from_millis(1300),
-            "締め切りの内に返らない: {took:?}"
-        );
-    }
 }
 
 #[tokio::test]
@@ -513,6 +551,7 @@ async fn bearer_の字は大文字と小文字を問わない() {
         let request = Request::post("/api/check")
             .header(header::HOST, "127.0.0.1")
             .header(header::AUTHORIZATION, format!("{scheme} {key}"))
+            .header(header::CONTENT_TYPE, "application/json")
             .body(Body::from(question(ALICE, "can_view", AREA).to_string()))
             .unwrap();
         assert_eq!(send(&app, request).await.0, StatusCode::OK, "{scheme}");
