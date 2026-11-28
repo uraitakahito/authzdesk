@@ -7,7 +7,20 @@ use std::process::ExitCode;
 const USAGE: &str = "使い方: authzdesk --version（登録の命令は、まだ無い）";
 
 fn main() -> ExitCode {
-    // まだ空の実装（段 1a の試験の後に足す）。
-    let _ = USAGE;
-    ExitCode::SUCCESS
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    match args
+        .iter()
+        .map(String::as_str)
+        .collect::<Vec<_>>()
+        .as_slice()
+    {
+        ["--version"] => {
+            println!("authzdesk {}", authzdesk_core::VERSION);
+            ExitCode::SUCCESS
+        }
+        _ => {
+            eprintln!("{USAGE}");
+            ExitCode::from(2)
+        }
+    }
 }

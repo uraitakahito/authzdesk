@@ -27,10 +27,52 @@ use crate::{BODY_LIMIT, CSP};
 ///   なければ 403（よその site のページからは書かせない）。`Origin` の無い要求（使い手の process・`curl`）は通す。
 ///
 /// `HEAD` は `GET` にして通し、答えの本文を捨てる（状態と header は `GET` と同じ）。
-pub async fn guard(request: Request, next: Next) -> Response {
-    // まだ空の実装（段 1a の試験の後に足す）。
-    let _ = (same_origin, refused);
-    next.run(request).await
+pub async fn guard(mut request: Request, next: Next) -> Response {
+    let host = request
+        .headers()
+        .get(header::HOST)
+        .and_then(|v| v.to_str().ok())
+        .map(|v| v.rsplit_once(':').map_or(v, |(name, _port)| name));
+    if !matches!(host, Some("127.0.0.1" | "localhost")) {
+        refused("host", &request);
+        return reply(
+            StatusCode::FORBIDDEN,
+            "Forbidden",
+            &Text::new("errors.host"),
+        );
+    }
+    if request.method() != Method::GET
+        && request.method() != Method::HEAD
+        && let Some(origin) = request.headers().get(header::ORIGIN)
+        && !same_origin(origin, request.headers().get(header::HOST))
+    {
+        refused("origin", &request);
+        return reply(
+            StatusCode::FORBIDDEN,
+            "Forbidden",
+            &Text::new("errors.origin"),
+        );
+    }
+    let head = request.method() == Method::HEAD;
+    if head {
+        *request.method_mut() = Method::GET;
+    }
+    let response = next.run(request).await;
+    if head {
+        // 本文を捨てる前に、本文の大きさが決まっていれば Content-Length を付ける（GET と同じ header にする。
+        // 付けずに捨てると、外の層が空の本文の 0 を付ける）。流す本文（大きさが決まらない物）は付けない。
+        let (mut parts, body) = response.into_parts();
+        if !parts.headers.contains_key(header::CONTENT_LENGTH)
+            && let Some(len) = http_body::Body::size_hint(&body).exact()
+        {
+            parts
+                .headers
+                .insert(header::CONTENT_LENGTH, HeaderValue::from(len));
+        }
+        Response::from_parts(parts, Body::empty())
+    } else {
+        response
+    }
 }
 
 /// `Origin` が、要求の `Host` から作った authzdesk 自身の origin（`http://<Host>`）と字で同じか。
@@ -66,8 +108,14 @@ fn refused(reason: &str, request: &Request) {
 
 /// `limit` の内に答えの頭を返せなければ、503 で返す（待っている物は捨てる）。
 pub async fn timeout(State(limit): State<Duration>, request: Request, next: Next) -> Response {
-    let _ = (limit, too_slow);
-    next.run(request).await
+    match tokio::time::timeout(limit, next.run(request)).await {
+        Ok(response) => response,
+        Err(_) => reply(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Unavailable",
+            &too_slow(limit),
+        ),
+    }
 }
 
 /// 時間切れの訳。長さは、秒で割り切れれば秒、ほかは ms（単位が違うので、鍵を分ける）。
@@ -81,10 +129,50 @@ fn too_slow(d: Duration) -> Text {
 
 /// 本文を [`BODY_LIMIT`] まで読んでから通す。超えれば 413 で断る（`Content-Length` の有る無しを問わない）。
 pub async fn limit(request: Request, next: Next) -> Response {
-    next.run(request).await
+    let (parts, body) = request.into_parts();
+    match Limited::new(body, BODY_LIMIT).collect().await {
+        Ok(body) => {
+            next.run(Request::from_parts(parts, Body::from(body.to_bytes())))
+                .await
+        }
+        Err(e) if e.is::<LengthLimitError>() => reply(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "PayloadTooLarge",
+            &Text::new("errors.tooLarge").with_n((BODY_LIMIT / (1024 * 1024)) as u64),
+        ),
+        // 送り手が途中で切った、など。castlist・pagetray が読めない本文に返すのと同じ型にする。
+        Err(e) => {
+            tracing::info!(error = %e, "本文を読めない");
+            reply(
+                StatusCode::BAD_REQUEST,
+                "SerializationException",
+                &Text::new("errors.unreadableBody"),
+            )
+        }
+    }
 }
 
 /// どの答えにも、型の推し量りを止める header と、referrer を送らせない header を付け、画面（HTML）の答えには CSP を付ける。
 pub async fn stamp(request: Request, next: Next) -> Response {
-    next.run(request).await
+    let mut response = next.run(request).await;
+    let headers = response.headers_mut();
+    headers.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    headers.insert(
+        header::REFERRER_POLICY,
+        HeaderValue::from_static("no-referrer"),
+    );
+    let html = headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.starts_with("text/html"));
+    if html {
+        headers.insert(
+            header::CONTENT_SECURITY_POLICY,
+            HeaderValue::from_static(CSP),
+        );
+    }
+    response
 }

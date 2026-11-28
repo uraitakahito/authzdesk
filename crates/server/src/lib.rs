@@ -77,20 +77,40 @@ const HOME: &str = "<!doctype html>
 
 /// `GET /`: 入口。
 async fn home() -> Html<&'static str> {
-    Html("")
+    Html(HOME)
 }
 
 /// 無い道: 守りの層と同じ形の誤りで返す。
 async fn not_found() -> Response {
-    StatusCode::NOT_FOUND.into_response()
+    errors::reply(
+        StatusCode::NOT_FOUND,
+        "NotFound",
+        &errors::Text::new("errors.notFound"),
+    )
 }
 
 /// 在る道に、受けない method で来た: 守りの層と同じ形の誤りで返す（axum が `Allow` を付ける）。
 async fn method_not_allowed() -> Response {
-    StatusCode::METHOD_NOT_ALLOWED.into_response()
+    errors::reply(
+        StatusCode::METHOD_NOT_ALLOWED,
+        "MethodNotAllowed",
+        &errors::Text::new("errors.method"),
+    )
 }
 
 /// `GET /healthz`: authzdesk 自身が生きているか（castlist・pagetray・callboard の `/healthz` と同じ形）。呼ぶ先（OpenFGA）には依らない。
 async fn healthz() -> Response {
-    StatusCode::OK.into_response()
+    let now = time::OffsetDateTime::now_utc()
+        .format(&time::format_description::well_known::Rfc3339)
+        .unwrap_or_default();
+    let body = serde_json::json!({
+        "status": "ok",
+        "version": authzdesk_core::VERSION,
+        "now": now,
+    });
+    (
+        [(header::CONTENT_TYPE, "application/json")],
+        body.to_string(),
+    )
+        .into_response()
 }
