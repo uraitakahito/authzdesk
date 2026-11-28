@@ -98,3 +98,80 @@ impl Settings {
         })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const NEED: [(&str, &str); 3] = [
+        ("AUTHZDESK_OPENFGA_URL", "http://openfga:8081"),
+        ("AUTHZDESK_OPENFGA_STORE_ID", "store"),
+        ("AUTHZDESK_OPENFGA_MODEL_ID", "model"),
+    ];
+
+    fn read(pairs: &[(&str, &str)]) -> Result<Settings, String> {
+        Settings::read(|name| {
+            pairs
+                .iter()
+                .chain(NEED.iter())
+                .find(|(n, _)| *n == name)
+                .map(|(_, v)| (*v).to_owned())
+        })
+    }
+
+    #[test]
+    fn 何も書かなければ既定() {
+        let s = read(&[]).unwrap();
+        assert_eq!(s.listen, "0.0.0.0:8080");
+        assert_eq!(s.db, "/data/authzdesk.db");
+        assert_eq!(s.limits, Limits::default());
+        assert_eq!(s.limits.max_inflight, 256);
+        assert_eq!(s.limits.openfga_concurrency, 100);
+        assert_eq!(s.limits.deadline, Duration::from_millis(1500));
+        assert_eq!(s.openfga.token, None);
+        assert_eq!(DEFAULT_LISTEN, "0.0.0.0:8080");
+    }
+
+    #[test]
+    fn 書いた値を使い_空の値は無いのと同じ() {
+        let s = read(&[
+            ("AUTHZDESK_LISTEN", "127.0.0.1:18850"),
+            ("AUTHZDESK_OPENFGA_TOKEN", "secret"),
+            ("AUTHZDESK_MAX_INFLIGHT", "10"),
+            ("AUTHZDESK_OPENFGA_CONCURRENCY", "60"),
+            ("AUTHZDESK_DEADLINE_MS", "200"),
+        ])
+        .unwrap();
+        assert_eq!(s.listen, "127.0.0.1:18850");
+        assert_eq!(s.openfga.token.as_deref(), Some("secret"));
+        assert_eq!(s.limits.max_inflight, 10);
+        assert_eq!(s.limits.openfga_concurrency, 60);
+        assert_eq!(s.limits.deadline, Duration::from_millis(200));
+        assert_eq!(
+            read(&[("AUTHZDESK_LISTEN", "")]).unwrap().listen,
+            "0.0.0.0:8080"
+        );
+        // 鍵は Debug に出さない。
+        assert!(!format!("{s:?}").contains("secret"));
+    }
+
+    #[test]
+    fn openfga_の_3_つが無ければ起きない_数の誤りも断る() {
+        let only = |pairs: &[(&str, &str)]| {
+            Settings::read(|name| {
+                pairs
+                    .iter()
+                    .find(|(n, _)| *n == name)
+                    .map(|(_, v)| (*v).to_owned())
+            })
+        };
+        assert!(only(&[]).unwrap_err().contains("AUTHZDESK_OPENFGA_URL"));
+        assert!(
+            read(&[("AUTHZDESK_OPENFGA_CONCURRENCY", "49")])
+                .unwrap_err()
+                .contains("50 以上")
+        );
+        assert!(read(&[("AUTHZDESK_MAX_INFLIGHT", "x")]).is_err());
+        assert!(read(&[("AUTHZDESK_DEADLINE_MS", "0")]).is_err());
+    }
+}

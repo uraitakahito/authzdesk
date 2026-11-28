@@ -35,7 +35,7 @@ fn refused(headers: &HeaderMap, body: &str, kind: &str) -> (String, String) {
 
 #[tokio::test]
 async fn 外の_host_は_どの道でも_forbidden_の形で断る() {
-    let app = authzdesk::app();
+    let app = common::app().await;
     for path in ["/healthz", "/", "/no/such"] {
         let (status, headers, body) = send(&app, with_host("GET", path, "evil.example")).await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{path}: {body}");
@@ -65,7 +65,7 @@ async fn 外の_host_は_どの道でも_forbidden_の形で断る() {
 
 #[tokio::test]
 async fn localhost_と_127_0_0_1_は_port_を問わず受ける() {
-    let app = authzdesk::app();
+    let app = common::app().await;
     for host in [
         "localhost:8805",
         "127.0.0.1:8805",
@@ -91,7 +91,7 @@ fn write(method: &str, path: &str, origin: Option<&str>) -> Request<Body> {
 
 #[tokio::test]
 async fn よその_origin_の付いた書く要求は_forbidden_の形で断り_読む要求は通す() {
-    let app = authzdesk::app();
+    let app = common::app().await;
     for method in ["POST", "PUT", "DELETE", "PATCH"] {
         // よその site・port の違う自分の名・https・null（file や sandbox の iframe から）・名の頭が同じだけの物。
         for origin in [
@@ -124,7 +124,7 @@ async fn よその_origin_の付いた書く要求は_forbidden_の形で断り_
 
 #[tokio::test]
 async fn 自分の_origin_か_origin_の無い書く要求は_守りを通り_道の答えになる() {
-    let app = authzdesk::app();
+    let app = common::app().await;
     // 書く道はまだ無いので、守りを通った要求は、在る道では 405・無い道では 404 の、守りと同じ形の誤りになる。
     for origin in [None, Some("http://127.0.0.1:8805")] {
         for method in ["POST", "PUT", "DELETE", "PATCH"] {
@@ -152,7 +152,7 @@ async fn 自分の_origin_か_origin_の無い書く要求は_守りを通り_�
 
 #[tokio::test]
 async fn 入口は_題と_画面がまだ無いことを書いた_html_で_inline_の_script_と_style_は無い() {
-    let (status, headers, body) = send(&authzdesk::app(), get("/")).await;
+    let (status, headers, body) = send(&common::app().await, get("/")).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(
         headers.get(header::CONTENT_TYPE).unwrap(),
@@ -167,7 +167,7 @@ async fn 入口は_題と_画面がまだ無いことを書いた_html_で_inlin
 
 #[tokio::test]
 async fn 無い道は_404() {
-    let app = authzdesk::app();
+    let app = common::app().await;
     for path in ["/no/such", "/healthz/", "/index.html"] {
         let (status, headers, body) = send(&app, get(path)).await;
         assert_eq!(status, StatusCode::NOT_FOUND, "{path}: {body}");
@@ -180,7 +180,7 @@ async fn 無い道は_404() {
 
 #[tokio::test]
 async fn head_は_get_と同じ状態と_header_で_本文なし() {
-    let app = authzdesk::app();
+    let app = common::app().await;
     // 3 つ目は、本文に今の時刻（/healthz の now）が入るか。時刻の字は長さが替わりうるので、その道では Content-Length が
     // 有ることだけを見て、同じ長さは時刻の無い道で見る。
     for (path, content_type, timed) in [
@@ -239,7 +239,7 @@ fn get_with(body: Body) -> Request<Body> {
 
 #[tokio::test]
 async fn 上限までの本文は読み_超えた本文は_payload_too_large_の形で断る() {
-    let app = authzdesk::app();
+    let app = common::app().await;
     let body = vec![b' '; authzdesk::BODY_LIMIT];
     let (status, _, answer) = send(&app, get_with(Body::from(body))).await;
     assert_eq!(status, StatusCode::OK, "{answer}");
@@ -278,7 +278,7 @@ async fn 長さを言わない本文も_上限を超えれば断る() {
             .map(|at| body.slice(at..(at + 64 * 1024).min(body.len())))
             .collect(),
     );
-    let (status, headers, answer) = send(&authzdesk::app(), get_with(Body::new(chunks))).await;
+    let (status, headers, answer) = send(&common::app().await, get_with(Body::new(chunks))).await;
     assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE, "{answer}");
     refused(&headers, &answer, "PayloadTooLarge");
 }
@@ -316,7 +316,14 @@ async fn 時間切れを過ぎた問い合わせは_unavailable_の形で返す(
         ),
         (Duration::from_secs(1), "1 秒", "errors.tooSlow.seconds", 1),
     ] {
-        let app = authzdesk::app_with(authzdesk::Config { timeout });
+        let app = authzdesk::app_with(
+            common::fake::service(
+                std::sync::Arc::new(common::fake::Fake::default()),
+                Default::default(),
+            )
+            .await,
+            authzdesk::Config { timeout },
+        );
         let started = Instant::now();
         let (status, headers, body) =
             send(&app, get_with(Stalled::body(Duration::from_secs(3)))).await;
@@ -339,7 +346,7 @@ async fn 時間切れを過ぎた問い合わせは_unavailable_の形で返す(
 
 #[tokio::test]
 async fn どの答えにも_nosniff_と_no_referrer_を付け_画面には_csp_を付ける() {
-    let app = authzdesk::app();
+    let app = common::app().await;
     for (path, html) in [("/", true), ("/healthz", false), ("/no/such", false)] {
         let (_, headers, _) = send(&app, get(path)).await;
         assert_eq!(

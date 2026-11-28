@@ -6,3 +6,19 @@ pub fn app_of(area: &str) -> Option<&str> {
     let _ = area;
     None
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn 頭の使い手を引く() {
+        assert_eq!(
+            app_of("webcapture/acme/robots-exemptions"),
+            Some("webcapture")
+        );
+        assert_eq!(app_of("pagetray/-Users-x/pages"), Some("pagetray"));
+        assert_eq!(app_of("webcapture"), None);
+        assert_eq!(app_of(""), None);
+    }
+}

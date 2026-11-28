@@ -23,3 +23,45 @@ pub fn looks_like_key(key: &str) -> bool {
     let _ = key;
     false
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn 新しい鍵は形に合い_毎回違う() {
+        let a = new_key();
+        let b = new_key();
+        assert!(looks_like_key(&a), "{a}");
+        assert!(looks_like_key(&b), "{b}");
+        assert_ne!(a, b);
+        assert_eq!(a.len(), PREFIX.len() + 43);
+    }
+
+    #[test]
+    fn hash_は_sha_256_の_16_進() {
+        // echo -n abc | shasum -a 256
+        assert_eq!(
+            key_hash("abc"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+        assert_eq!(key_hash(&new_key()).len(), 64);
+    }
+
+    #[test]
+    fn 形の違う鍵を見分ける() {
+        let good = format!("{PREFIX}{}", "a".repeat(43));
+        assert!(looks_like_key(&good));
+        for bad in [
+            String::new(),
+            "a".repeat(47),
+            format!("{PREFIX}{}", "a".repeat(42)),
+            format!("{PREFIX}{}", "a".repeat(44)),
+            format!("{PREFIX}{}=", "a".repeat(42)),
+            format!("{PREFIX}{}+", "a".repeat(42)),
+            format!("AZD_{}", "a".repeat(43)),
+        ] {
+            assert!(!looks_like_key(&bad), "{bad}");
+        }
+    }
+}

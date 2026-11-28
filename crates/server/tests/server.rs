@@ -25,6 +25,27 @@ fn command(env: &[(&str, &str)]) -> Command {
     command
 }
 
+/// 本物の OpenFGA（CI の job openfga が起こし、store と model を作って渡す）。無ければ、訳を出して落とす。
+fn openfga_env() -> Vec<(&'static str, String)> {
+    ["URL", "STORE_ID", "MODEL_ID"]
+        .into_iter()
+        .zip([
+            "AUTHZDESK_OPENFGA_URL",
+            "AUTHZDESK_OPENFGA_STORE_ID",
+            "AUTHZDESK_OPENFGA_MODEL_ID",
+        ])
+        .map(|(part, name)| {
+            let from = format!("AUTHZDESK_TEST_OPENFGA_{part}");
+            let value = std::env::var(&from).unwrap_or_else(|_| {
+                panic!(
+                    "{from} が無い（本物の OpenFGA が要る試験。docs の「開発」の結合の試験の手順）"
+                )
+            });
+            (name, value)
+        })
+        .collect()
+}
+
 /// 起こした authzdesk-server。落とす時に止める。
 struct Server {
     child: Child,
@@ -45,7 +66,13 @@ impl Drop for Server {
 impl Server {
     /// port を 0 にして起こし（空いた port を OS に選ばせる）、stdout に出た待ち受けの行から、取れた port を読む。
     fn start() -> Self {
-        let mut child = command(&[("AUTHZDESK_LISTEN", "127.0.0.1:0")])
+        let openfga = openfga_env();
+        let mut env: Vec<(&str, &str)> = vec![
+            ("AUTHZDESK_LISTEN", "127.0.0.1:0"),
+            ("AUTHZDESK_DB", ":memory:"),
+        ];
+        env.extend(openfga.iter().map(|(n, v)| (*n, v.as_str())));
+        let mut child = command(&env)
             .stdout(Stdio::piped())
             .spawn()
             .expect("authzdesk-server を起こす");
@@ -137,6 +164,7 @@ impl Server {
 }
 
 #[test]
+#[ignore = "本物の OpenFGA が要る（CI の job openfga が --ignored で流す）"]
 fn 起きて_healthz_に答え_外の_host_を断り_止める合図で自分から終わる() {
     let server = Server::start();
     // 起きた時の行に、版と、待ち受けた所が出る。
@@ -187,6 +215,7 @@ fn 起きて_healthz_に答え_外の_host_を断り_止める合図で自分か
 }
 
 #[test]
+#[ignore = "本物の OpenFGA が要る（CI の job openfga が --ignored で流す）"]
 fn ctrl_c_の合図でも_自分から終わる() {
     let server = Server::start();
     let (status, _) = server.get("/healthz", "127.0.0.1");
@@ -196,6 +225,7 @@ fn ctrl_c_の合図でも_自分から終わる() {
 }
 
 #[test]
+#[ignore = "本物の OpenFGA が要る（CI の job openfga が --ignored で流す）"]
 fn 守りが断った要求を_記録に残す() {
     let server = Server::start();
     // 守りが断った要求は、訳と Host と道を 1 行に残す。
@@ -224,7 +254,8 @@ fn 守りが断った要求を_記録に残す() {
 #[test]
 fn 待ち受ける所が読めない値なら_訳を出して起きない() {
     for listen in ["なんでも", "127.0.0.1", "127.0.0.1:99999"] {
-        let output = command(&[("AUTHZDESK_LISTEN", listen)])
+        let output = command(&[("AUTHZDESK_LISTEN", listen), ("AUTHZDESK_DB", ":memory:")])
+            .envs(UNREACHABLE_OPENFGA)
             .output()
             .expect("authzdesk-server を起こす");
         assert_eq!(output.status.code(), Some(1), "{listen}");
@@ -234,6 +265,39 @@ fn 待ち受ける所が読めない値なら_訳を出して起きない() {
         assert!(out.contains(listen), "{listen}: {out}");
         assert!(!out.contains(" listen="), "{out}");
     }
+}
+
+/// 届かない OpenFGA（閉じた口）。
+const UNREACHABLE_OPENFGA: [(&str, &str); 3] = [
+    ("AUTHZDESK_OPENFGA_URL", "http://127.0.0.1:1"),
+    ("AUTHZDESK_OPENFGA_STORE_ID", "01ARZ3NDEKTSV4RRFFQ69G5FAV"),
+    ("AUTHZDESK_OPENFGA_MODEL_ID", "01ARZ3NDEKTSV4RRFFQ69G5FAV"),
+];
+
+#[test]
+fn openfga_の_model_を読めなければ_訳を出して起きない() {
+    let output = command(&[
+        ("AUTHZDESK_LISTEN", "127.0.0.1:0"),
+        ("AUTHZDESK_DB", ":memory:"),
+    ])
+    .envs(UNREACHABLE_OPENFGA)
+    .output()
+    .expect("authzdesk-server を起こす");
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let out = String::from_utf8_lossy(&output.stdout);
+    assert!(out.contains("OpenFGA の model を読めない"), "{out}");
+    // 受ける前に止まるので、待ち受けの行は出ない。
+    assert!(!out.contains(" listen="), "{out}");
+}
+
+#[test]
+fn openfga_の設定が無ければ_訳を出して起きない() {
+    let output = command(&[("AUTHZDESK_LISTEN", "127.0.0.1:0")])
+        .output()
+        .expect("authzdesk-server を起こす");
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let out = String::from_utf8_lossy(&output.stdout);
+    assert!(out.contains("AUTHZDESK_OPENFGA_URL が無い"), "{out}");
 }
 
 #[test]

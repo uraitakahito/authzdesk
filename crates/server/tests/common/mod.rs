@@ -9,6 +9,10 @@ use axum::http::{HeaderMap, StatusCode, header};
 use http_body_util::BodyExt;
 use tower::ServiceExt;
 
+pub mod fake;
+#[allow(unused_imports)]
+pub use fake::app;
+
 pub async fn send(router: &Router, request: Request) -> (StatusCode, HeaderMap, String) {
     let response = router.clone().oneshot(request).await.unwrap();
     let (parts, body) = response.into_parts();
