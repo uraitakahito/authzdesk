@@ -1,2 +1,5 @@
 /target
 /docs/book
+
+# 定義から作る時の作業の folder（ci/gen.sh）。
+/model/build

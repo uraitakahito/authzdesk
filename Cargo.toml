@@ -1,8 +1,13 @@
 # 権限管理のサービス authzdesk。server は crates/server（binary authzdesk-server）、
-# 判定・付け外し・記録の型は crates/core（authzdesk-core）、登録の命令は crates/cli（binary authzdesk）。
+# 判定・付け外し・記録の型は crates/core（authzdesk-core）、登録の命令は crates/cli（binary authzdesk）、
+# API の定義（model/）から作った server の骨は crates/authzdesk-sdk（ci/gen.sh が作る）。
 [workspace]
-members = ["crates/core", "crates/server", "crates/cli"]
+members = ["crates/core", "crates/server", "crates/cli", "crates/authzdesk-sdk"]
 resolver = "3"
+# 定義（model/）から作った骨（crates/authzdesk-sdk/）は手で直さないので、既定の cargo の命令（clippy・test）からは外す
+# （castlist と同じ）。骨の中の、定義の例から作った試験（protocol の試験）は、CI が `cargo test --locked -p authzdesk_sdk` で流す。
+# 骨を server が使うのは段 2（判定の API）から。
+default-members = ["crates/core", "crates/server", "crates/cli"]
 
 [workspace.package]
 # 版はここだけに書く（release の検査が、この file の初めの `version = "…"` の行を tag と突き合わせる。ci/check-release-version.sh）。
