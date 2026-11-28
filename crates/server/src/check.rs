@@ -88,6 +88,17 @@ impl Checker {
         }
     }
 
+    /// 人の画面の問い（サインインした人が、どの区分を管理するか）に答える。使い手の資格に依らないので、区分の使い手で
+    /// 分けない。受け入れの件数・OpenFGA の枠・締め切りは、判定の API と同じ物を使う。問いは 50 件までにして渡す。
+    pub async fn decide_for_person(
+        &self,
+        questions: &[Question],
+        deadline: Instant,
+    ) -> Result<Vec<Outcome>, Refusal> {
+        let _ = (questions, deadline);
+        Err(Refusal::Unavailable)
+    }
+
     /// 使い手 `app` の問いに答える。答えは問いと同じ順。
     /// 締め切り（[`Limits::deadline`]）は、要求を受けた所（資格の層）で決めて渡す（資格を引く待ちも含める）。
     /// `batch` は一括の道から来た問いか（件数に依らず、OpenFGA の一括の道で訊く）。

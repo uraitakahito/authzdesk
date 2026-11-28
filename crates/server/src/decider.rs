@@ -73,6 +73,9 @@ pub trait Tuples: Send + Sync + 'static {
     fn write<'a>(&'a self, tuple: &'a Tuple) -> BoxFuture<'a, Result<(), Unreachable>>;
     /// 消す（もう無くても誤りにしない）。
     fn delete<'a>(&'a self, tuple: &'a Tuple) -> BoxFuture<'a, Result<(), Unreachable>>;
+    /// 物（`area:…`）に付いている tuple をみな読む（強い一貫で読む。区分の画面が使う）。
+    fn read_object<'a>(&'a self, object: &'a str)
+    -> BoxFuture<'a, Result<Vec<Tuple>, Unreachable>>;
 }
 
 type Client = OpenFgaServiceClient<InterceptedService<Channel, Bearer>>;
@@ -308,6 +311,19 @@ impl Tuples for OpenFga {
             }),
             None,
         ))
+    }
+
+    fn read_object<'a>(
+        &'a self,
+        object: &'a str,
+    ) -> BoxFuture<'a, Result<Vec<Tuple>, Unreachable>> {
+        Box::pin(async move {
+            let _ = object;
+            Err(Unreachable {
+                code: "Unimplemented".to_owned(),
+                message: "まだ".to_owned(),
+            })
+        })
     }
 
     fn delete<'a>(&'a self, tuple: &'a Tuple) -> BoxFuture<'a, Result<(), Unreachable>> {

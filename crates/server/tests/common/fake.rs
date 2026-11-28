@@ -63,6 +63,7 @@ pub async fn service(fake: Arc<Fake>, limits: Limits) -> authzdesk::Service {
     authzdesk::Service {
         db: Db::open(":memory:").await.unwrap(),
         checker: Checker::new(fake, limits),
+        ui: None,
     }
 }
 
@@ -162,5 +163,22 @@ impl authzdesk::decider::Tuples for FakeTuples {
         tuple: &'a authzdesk::decider::Tuple,
     ) -> BoxFuture<'a, Result<(), Unreachable>> {
         Box::pin(self.change(tuple, false))
+    }
+    fn read_object<'a>(
+        &'a self,
+        object: &'a str,
+    ) -> BoxFuture<'a, Result<Vec<authzdesk::decider::Tuple>, Unreachable>> {
+        Box::pin(async move {
+            let mut found: Vec<authzdesk::decider::Tuple> = self
+                .set
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|t| t.object == object)
+                .cloned()
+                .collect();
+            found.sort_by(|a, b| (&a.relation, &a.subject).cmp(&(&b.relation, &b.subject)));
+            Ok(found)
+        })
     }
 }

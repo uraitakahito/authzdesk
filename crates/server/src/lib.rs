@@ -13,7 +13,11 @@ mod errors;
 mod generated;
 pub mod grants;
 mod guard;
+pub mod idp;
+pub mod oidc;
 pub mod registry;
+pub mod session;
+pub mod ui;
 
 pub use api::App;
 
@@ -55,6 +59,8 @@ impl Default for Config {
 pub struct Service {
     pub db: db::Db,
     pub checker: check::Checker,
+    /// 人の画面とサインイン（設定が無ければ None。画面は「サインインが設定されていない」を出す）。
+    pub ui: Option<ui::Ui>,
 }
 
 /// 動かす Router。
@@ -82,11 +88,13 @@ pub fn app_with(service: Service, config: Config) -> Router {
         .route("/api/check", post_service(generated.clone()))
         .route("/api/check-batch", post_service(generated))
         .route_layer(middleware::from_fn_with_state(
-            (service.db, service.checker.limits().deadline),
+            (service.db.clone(), service.checker.limits().deadline),
             auth::auth,
         ));
+    let screens = ui::routes(service.db, service.checker, service.ui);
     Router::new()
         .merge(api)
+        .merge(screens)
         .route("/", get(home))
         .route("/healthz", get(healthz))
         .fallback(not_found)

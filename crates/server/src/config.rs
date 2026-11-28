@@ -12,6 +12,14 @@
 //! | `AUTHZDESK_OPENFGA_CONCURRENCY` | OpenFGA に同時に訊く件数の上限（50 より大きく） | 100 |
 //! | `AUTHZDESK_RECONCILE_SECS` | 付け外しの記録の「未」を照らし直す間合い（秒） | 60 |
 //! | `AUTHZDESK_DEADLINE_MS` | 要求ごとの締め切り（ms。使い手の時間切れより短く。4000 まで） | 1500 |
+//! | `AUTHZDESK_OIDC_ISSUER` | 人のサインインの IdP の issuer（token の `iss` と字で照らす。ブラウザが行く認可の道の頭） | 無い（画面のサインインを出さない） |
+//! | `AUTHZDESK_OIDC_BACKCHANNEL` | server が IdP に行く頭（discovery・JWKS・token の取り替え・群の一覧） | issuer と同じ |
+//! | `AUTHZDESK_OIDC_CLIENT_ID` | IdP に登録した authzdesk の client（public。secret は持たない） | 無い |
+//! | `AUTHZDESK_PUBLIC_URL` | ブラウザが authzdesk に来る頭（callback は `<頭>/auth/callback`） | 無い |
+//! | `AUTHZDESK_IDP_USER_POOL_ID` | 群の人を引く IdP のプール（Cognito の `ListUsersInGroup`） | 無い |
+//!
+//! サインインの 5 つ（`AUTHZDESK_OIDC_*`・`AUTHZDESK_PUBLIC_URL`・`AUTHZDESK_IDP_USER_POOL_ID`）は、みな書くか、みな書かない
+//! （backchannel だけは書かなくてよい）。みな無ければ、画面は「サインインが設定されていない」を出し、判定の API はそのまま動く。
 use std::time::Duration;
 
 use crate::check::Limits;
@@ -42,6 +50,26 @@ impl std::fmt::Debug for OpenFgaSettings {
     }
 }
 
+/// 人のサインイン（OIDC）と、群の人を引く IdP の設定。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OidcSettings {
+    /// token の `iss` と字で照らす値。ブラウザが行く認可の道の頭でもある（末尾の `/` は落とす）。
+    pub issuer: String,
+    /// server が IdP に行く頭（既定は issuer と同じ。末尾の `/` は落とす）。
+    pub backchannel: String,
+    pub client_id: String,
+    /// ブラウザが authzdesk に来る頭（末尾の `/` は落とす）。
+    pub public_url: String,
+    pub user_pool_id: String,
+}
+
+impl OidcSettings {
+    /// IdP に返してもらう所（`<public_url>/auth/callback`）。
+    pub fn redirect_uri(&self) -> String {
+        format!("{}/auth/callback", self.public_url)
+    }
+}
+
 /// 読んだ設定。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Settings {
@@ -50,6 +78,8 @@ pub struct Settings {
     pub openfga: OpenFgaSettings,
     pub limits: Limits,
     pub reconcile_every: Duration,
+    /// 人のサインイン。無ければ画面は「サインインが設定されていない」を出す。
+    pub oidc: Option<OidcSettings>,
 }
 
 impl Settings {
@@ -118,8 +148,15 @@ impl Settings {
                 1,
                 u32::MAX,
             )?)),
+            oidc: read_oidc(&get)?,
         })
     }
+}
+
+/// サインインの設定を読む。みな無ければ None、欠けていれば誤り。
+fn read_oidc(get: &impl Fn(&str) -> Option<String>) -> Result<Option<OidcSettings>, String> {
+    let _ = get;
+    Ok(None)
 }
 
 #[cfg(test)]

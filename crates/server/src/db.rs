@@ -289,6 +289,93 @@ impl Db {
     }
 }
 
+/// 人の session の行（表 `sessions`）。サインイン前（`login`）は state と verifier、サインインの後（`active`）は
+/// sub・名・群・CSRF の token を持つ。
+#[derive(Clone, Debug, PartialEq, Eq, sqlx::FromRow)]
+pub struct SessionRow {
+    pub kind: String,
+    pub state: Option<String>,
+    pub verifier: Option<String>,
+    pub sub: Option<String>,
+    pub name: Option<String>,
+    pub groups: Option<String>,
+    pub csrf: Option<String>,
+    pub expires_at: String,
+}
+
+impl Db {
+    /// 登録した区分の名をみな（名の順）。
+    pub async fn areas(&self) -> Result<Vec<String>, sqlx::Error> {
+        Ok(Vec::new())
+    }
+
+    /// 区分の組（登録が無ければ None）。
+    pub async fn area_tenant(&self, area: &str) -> Result<Option<String>, sqlx::Error> {
+        let _ = area;
+        Ok(None)
+    }
+
+    /// 物（`area:…`）の付け外しの記録（新しい順に `limit` 行まで）。
+    pub async fn log_for_object(
+        &self,
+        object: &str,
+        limit: i64,
+    ) -> Result<Vec<LogRow>, sqlx::Error> {
+        let _ = (object, limit);
+        Ok(Vec::new())
+    }
+
+    /// サインイン前の行を置く（id は hash で持つ）。
+    pub async fn put_login(
+        &self,
+        id_hash: &str,
+        state: &str,
+        verifier: &str,
+        expires_at: &str,
+    ) -> Result<(), sqlx::Error> {
+        let _ = (id_hash, state, verifier, expires_at);
+        Ok(())
+    }
+
+    /// サインイン前の行を引いて消す（切れていない物だけを返す。1 度だけ使える）。
+    pub async fn take_login(&self, id_hash: &str) -> Result<Option<SessionRow>, sqlx::Error> {
+        let _ = id_hash;
+        Ok(None)
+    }
+
+    /// サインインの後の行を置く。
+    pub async fn put_active(
+        &self,
+        id_hash: &str,
+        sub: &str,
+        name: &str,
+        groups: &str,
+        csrf: &str,
+        expires_at: &str,
+    ) -> Result<(), sqlx::Error> {
+        let _ = (id_hash, sub, name, groups, csrf, expires_at);
+        Ok(())
+    }
+
+    /// サインインの後の行を引く（切れていない物だけ）。
+    pub async fn active_session(&self, id_hash: &str) -> Result<Option<SessionRow>, sqlx::Error> {
+        let _ = id_hash;
+        Ok(None)
+    }
+
+    /// session の行を消す（サインアウト）。消した行が在れば true。
+    pub async fn delete_session(&self, id_hash: &str) -> Result<bool, sqlx::Error> {
+        let _ = id_hash;
+        Ok(false)
+    }
+
+    /// `now` までに切れた行を消す。消した行の数を返す。
+    pub async fn delete_expired_sessions(&self, now: &str) -> Result<u64, sqlx::Error> {
+        let _ = now;
+        Ok(0)
+    }
+}
+
 /// 時刻の字（RFC 3339・UTC・ミリ秒まで・固い長さ）。字の順で比べられる。
 pub fn stamp(t: time::OffsetDateTime) -> String {
     let t = t.to_offset(time::UtcOffset::UTC);

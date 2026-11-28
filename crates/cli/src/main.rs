@@ -284,6 +284,15 @@ impl authzdesk::decider::Tuples for NoOpenFga {
     ) -> authzdesk::decider::BoxFuture<'a, Result<(), authzdesk::decider::Unreachable>> {
         Box::pin(async { Err(not_used()) })
     }
+    fn read_object<'a>(
+        &'a self,
+        _object: &'a str,
+    ) -> authzdesk::decider::BoxFuture<
+        'a,
+        Result<Vec<authzdesk::decider::Tuple>, authzdesk::decider::Unreachable>,
+    > {
+        Box::pin(async { Err(not_used()) })
+    }
 }
 
 fn not_used() -> authzdesk::decider::Unreachable {

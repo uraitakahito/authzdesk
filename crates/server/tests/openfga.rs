@@ -82,6 +82,7 @@ async fn fixture() -> Fixture {
     let service = authzdesk::Service {
         db: db.clone(),
         checker: Checker::new(openfga, Limits::default()),
+        ui: None,
     };
     let client = OpenFgaServiceClient::connect(env.url.clone())
         .await

@@ -23,3 +23,13 @@ lto = true
 codegen-units = 1
 strip = true
 panic = "abort"
+
+# 試験の偽の IdP が RSA の鍵を作るのは、最適化しないと遅い（数十秒）。dev の形でも、数の計算の crate だけは速くする。
+[profile.dev.package.crypto-bigint]
+opt-level = 3
+
+[profile.dev.package.crypto-primes]
+opt-level = 3
+
+[profile.dev.package.rsa]
+opt-level = 3
