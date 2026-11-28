@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+{#- inline の script と style は書かない（CSP が断る）。CSS は authzdesk が配る file 1 つ。 #}
+<title>{% block title %}authzdesk{% endblock %}</title>
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<header class="bar">
+<a class="home" href="/">authzdesk</a>
+{%- if let Some(who) = who %}
+<span class="who">{{ who.name }}</span>
+{#- サインアウトは POST（GET で状態を変えない）。行き先は自分の / なので、form-action 'self' に止められない。 #}
+<form class="logout" method="post" action="/auth/logout">
+<input type="hidden" name="csrf" value="{{ who.csrf }}">
+<button type="submit">サインアウト</button>
+</form>
+{%- endif %}
+</header>
+<main>
+{% block main %}{% endblock %}
+</main>
+</body>
+</html>

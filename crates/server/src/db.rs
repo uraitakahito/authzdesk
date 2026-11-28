@@ -289,6 +289,147 @@ impl Db {
     }
 }
 
+/// 人の session の行（表 `sessions`）。サインイン前（`login`）は state と verifier、サインインの後（`active`）は
+/// sub・名・群・CSRF の token を持つ。
+#[derive(Clone, Debug, PartialEq, Eq, sqlx::FromRow)]
+pub struct SessionRow {
+    pub kind: String,
+    pub state: Option<String>,
+    pub verifier: Option<String>,
+    pub sub: Option<String>,
+    pub name: Option<String>,
+    pub groups: Option<String>,
+    pub csrf: Option<String>,
+    pub expires_at: String,
+}
+
+impl Db {
+    /// 登録した区分の名をみな（名の順）。
+    pub async fn areas(&self) -> Result<Vec<String>, sqlx::Error> {
+        sqlx::query_scalar("SELECT name FROM areas ORDER BY name")
+            .fetch_all(&self.pool)
+            .await
+    }
+
+    /// 区分の組（登録が無ければ None）。
+    pub async fn area_tenant(&self, area: &str) -> Result<Option<String>, sqlx::Error> {
+        sqlx::query_scalar("SELECT tenant FROM areas WHERE name = ?")
+            .bind(area)
+            .fetch_optional(&self.pool)
+            .await
+    }
+
+    /// 物（`area:…`）の付け外しの記録（新しい順に `limit` 行まで）。
+    pub async fn log_for_object(
+        &self,
+        object: &str,
+        limit: i64,
+    ) -> Result<Vec<LogRow>, sqlx::Error> {
+        sqlx::query_as("SELECT * FROM grant_log WHERE object = ? ORDER BY id DESC LIMIT ?")
+            .bind(object)
+            .bind(limit)
+            .fetch_all(&self.pool)
+            .await
+    }
+
+    /// サインイン前の行を置く（id は hash で持つ）。
+    pub async fn put_login(
+        &self,
+        id_hash: &str,
+        state: &str,
+        verifier: &str,
+        expires_at: &str,
+    ) -> Result<(), sqlx::Error> {
+        sqlx::query(
+            "INSERT INTO sessions (id_hash, kind, state, verifier, created_at, expires_at) \
+             VALUES (?, 'login', ?, ?, ?, ?)",
+        )
+        .bind(id_hash)
+        .bind(state)
+        .bind(verifier)
+        .bind(now())
+        .bind(expires_at)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// state の合うサインイン前の行を引いて消す（切れていない物だけを返す。1 度だけ使える）。
+    /// state の違う戻り（よその頁が連れてきた物）では消さない（本物の IdP の戻りが通るように）。
+    pub async fn take_login(
+        &self,
+        id_hash: &str,
+        state: &str,
+    ) -> Result<Option<SessionRow>, sqlx::Error> {
+        let row: Option<SessionRow> = sqlx::query_as(
+            "DELETE FROM sessions WHERE id_hash = ? AND kind = 'login' AND state = ? \
+             RETURNING kind, state, verifier, sub, name, groups, csrf, expires_at",
+        )
+        .bind(id_hash)
+        .bind(state)
+        .fetch_optional(&self.pool)
+        .await?;
+        let now = now();
+        Ok(row.filter(|r| r.expires_at > now))
+    }
+
+    /// サインインの後の行を置く。
+    pub async fn put_active(
+        &self,
+        id_hash: &str,
+        sub: &str,
+        name: &str,
+        groups: &str,
+        csrf: &str,
+        expires_at: &str,
+    ) -> Result<(), sqlx::Error> {
+        sqlx::query(
+            "INSERT INTO sessions (id_hash, kind, sub, name, groups, csrf, created_at, expires_at) \
+             VALUES (?, 'active', ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(id_hash)
+        .bind(sub)
+        .bind(name)
+        .bind(groups)
+        .bind(csrf)
+        .bind(now())
+        .bind(expires_at)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// サインインの後の行を引く（切れていない物だけ）。
+    pub async fn active_session(&self, id_hash: &str) -> Result<Option<SessionRow>, sqlx::Error> {
+        sqlx::query_as(
+            "SELECT kind, state, verifier, sub, name, groups, csrf, expires_at FROM sessions \
+             WHERE id_hash = ? AND kind = 'active' AND expires_at > ?",
+        )
+        .bind(id_hash)
+        .bind(now())
+        .fetch_optional(&self.pool)
+        .await
+    }
+
+    /// session の行を消す（サインアウト）。消した行が在れば true。
+    pub async fn delete_session(&self, id_hash: &str) -> Result<bool, sqlx::Error> {
+        let done = sqlx::query("DELETE FROM sessions WHERE id_hash = ?")
+            .bind(id_hash)
+            .execute(&self.pool)
+            .await?;
+        Ok(done.rows_affected() > 0)
+    }
+
+    /// `now` までに切れた行を消す。消した行の数を返す。
+    pub async fn delete_expired_sessions(&self, now: &str) -> Result<u64, sqlx::Error> {
+        let done = sqlx::query("DELETE FROM sessions WHERE expires_at <= ?")
+            .bind(now)
+            .execute(&self.pool)
+            .await?;
+        Ok(done.rows_affected())
+    }
+}
+
 /// 時刻の字（RFC 3339・UTC・ミリ秒まで・固い長さ）。字の順で比べられる。
 pub fn stamp(t: time::OffsetDateTime) -> String {
     let t = t.to_offset(time::UtcOffset::UTC);

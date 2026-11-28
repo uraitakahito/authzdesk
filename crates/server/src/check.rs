@@ -88,6 +88,30 @@ impl Checker {
         }
     }
 
+    /// 人の画面の問い（サインインした人が、どの区分を管理するか）に答える。使い手の資格に依らないので、区分の使い手で
+    /// 分けない。受け入れの件数・OpenFGA の枠・締め切りは、判定の API と同じ物を使う。問いは 50 件までにして渡す。
+    pub async fn decide_for_person(
+        &self,
+        questions: &[Question],
+        deadline: Instant,
+    ) -> Result<Vec<Outcome>, Refusal> {
+        let count = u32::try_from(questions.len()).map_err(|_| Refusal::Overloaded)?;
+        let _admitted = self
+            .admission
+            .clone()
+            .try_acquire_many_owned(count)
+            .map_err(|_| Refusal::Overloaded)?;
+        if questions.is_empty() {
+            return Ok(Vec::new());
+        }
+        Ok(self
+            .ask(questions, deadline, true)
+            .await?
+            .into_iter()
+            .map(Outcome::from)
+            .collect())
+    }
+
     /// 使い手 `app` の問いに答える。答えは問いと同じ順。
     /// 締め切り（[`Limits::deadline`]）は、要求を受けた所（資格の層）で決めて渡す（資格を引く待ちも含める）。
     /// `batch` は一括の道から来た問いか（件数に依らず、OpenFGA の一括の道で訊く）。
@@ -128,6 +152,20 @@ impl Checker {
         }
         let asked: Vec<Question> = mine.iter().map(|&i| questions[i].clone()).collect();
 
+        let answers = self.ask(&asked, deadline, batch).await?;
+        for (&i, answer) in mine.iter().zip(answers) {
+            outcomes[i] = Outcome::from(answer);
+        }
+        Ok(outcomes)
+    }
+
+    /// OpenFGA に訊く（枠を件数ぶん取り、締め切りの内だけ待つ）。答えは問いと同じ順・同じ数。
+    async fn ask(
+        &self,
+        asked: &[Question],
+        deadline: Instant,
+        batch: bool,
+    ) -> Result<Vec<Answer>, Refusal> {
         // OpenFGA の枠: 件数ぶんを 1 度に取る。締め切りの内だけ待つ。
         let need = u32::try_from(asked.len()).map_err(|_| Refusal::Overloaded)?;
         let _slot =
@@ -136,7 +174,7 @@ impl Checker {
                 .map_err(|_| Refusal::Overloaded)?
                 .map_err(|_| Refusal::Unavailable)?;
 
-        let answers = tokio::time::timeout_at(deadline, self.decider.decide(&asked, batch))
+        let answers = tokio::time::timeout_at(deadline, self.decider.decide(asked, batch))
             .await
             .map_err(|_| Refusal::Unavailable)?
             .map_err(|e| {
@@ -151,12 +189,15 @@ impl Checker {
             );
             return Err(Refusal::Unavailable);
         }
-        for (&i, answer) in mine.iter().zip(answers) {
-            outcomes[i] = match answer {
-                Answer::Allowed(allowed) => Outcome::Allowed(allowed),
-                Answer::Unavailable => Outcome::Unavailable,
-            };
+        Ok(answers)
+    }
+}
+
+impl From<Answer> for Outcome {
+    fn from(answer: Answer) -> Self {
+        match answer {
+            Answer::Allowed(allowed) => Outcome::Allowed(allowed),
+            Answer::Unavailable => Outcome::Unavailable,
         }
-        Ok(outcomes)
     }
 }

@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+{% block title %}{{ area }} ・ authzdesk{% endblock %}
+{% block main %}
+<h1>{{ area }}</h1>
+<p class="muted">組 {{ tenant }}・群 {{ groups }}</p>
+
+<h2>付いている主体</h2>
+{%- if subjects.is_empty() %}
+<p>まだ誰も付いていない。</p>
+{%- else %}
+<table class="subjects">
+<thead><tr><th>主体</th><th>関係</th><th></th></tr></thead>
+<tbody>
+{%- for s in subjects %}
+<tr>
+<td><span class="name">{{ s.name }}</span>{% if s.outside %} <span class="mark">群に居ない</span>{% endif %}<br><code>{{ s.subject }}</code></td>
+<td>{{ s.relation_label }}</td>
+<td>
+<form method="post" action="/revoke">
+<input type="hidden" name="area" value="{{ area }}">
+<input type="hidden" name="relation" value="{{ s.relation }}">
+<input type="hidden" name="subject" value="{{ s.subject }}">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<button type="submit">外す</button>
+</form>
+</td>
+</tr>
+{%- endfor %}
+</tbody>
+</table>
+{%- endif %}
+
+<h2>人を足す</h2>
+{%- if members.is_empty() %}
+<p>組の群に人が居ない。</p>
+{%- else %}
+<form class="add" method="post" action="/grant">
+<input type="hidden" name="area" value="{{ area }}">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<label>人 <select name="subject" required>
+{%- for m in members %}
+<option value="{{ m.subject }}">{{ m.username }}</option>
+{%- endfor %}
+</select></label>
+<label>関係 <select name="relation">
+<option value="viewer">閲覧</option>
+<option value="editor">編集</option>
+</select></label>
+<button type="submit">付ける</button>
+</form>
+{%- endif %}
+{%- if actors %}
+<h2>役割を足す</h2>
+<p class="muted">castlist のアクターの役割（actor_role:&lt;役割&gt;#member）。役割は誰でも名乗れるラベルなので、柵として使う。</p>
+<form class="add" method="post" action="/grant">
+<input type="hidden" name="area" value="{{ area }}">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<label>役割 <input type="text" name="role" required maxlength="63"></label>
+<label>関係 <select name="relation">
+<option value="viewer">閲覧</option>
+<option value="editor">編集</option>
+</select></label>
+<button type="submit">付ける</button>
+</form>
+{%- endif %}
+
+<h2>最近の付け外し</h2>
+{%- if log.is_empty() %}
+<p>まだ無い。</p>
+{%- else %}
+<table class="log">
+<thead><tr><th>時刻</th><th>する人</th><th>向き</th><th>関係</th><th>主体</th><th>結果</th></tr></thead>
+<tbody>
+{%- for l in log %}
+<tr class="log"><td>{{ l.at }}</td><td>{{ l.by }}</td><td>{{ l.op }}</td><td>{{ l.relation }}</td><td>{{ l.subject }}</td><td>{{ l.state }}</td></tr>
+{%- endfor %}
+</tbody>
+</table>
+{%- endif %}
+{% endblock %}

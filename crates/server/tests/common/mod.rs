@@ -10,6 +10,7 @@ use http_body_util::BodyExt;
 use tower::ServiceExt;
 
 pub mod fake;
+pub mod idp;
 #[allow(unused_imports)]
 pub use fake::app;
 

@@ -151,7 +151,8 @@ async fn 自分の_origin_か_origin_の無い書く要求は_守りを通り_�
 }
 
 #[tokio::test]
-async fn 入口は_題と_画面がまだ無いことを書いた_html_で_inline_の_script_と_style_は無い() {
+async fn 入口は_題と_サインインが設定されていないことを書いた_html_で_inline_の_script_と_style_は無い()
+ {
     let (status, headers, body) = send(&common::app().await, get("/")).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(
@@ -159,7 +160,7 @@ async fn 入口は_題と_画面がまだ無いことを書いた_html_で_inlin
         "text/html; charset=utf-8"
     );
     assert!(body.contains("<title>authzdesk</title>"), "{body}");
-    assert!(body.contains("画面はまだ有りません"), "{body}");
+    assert!(body.contains("サインインが設定されていない"), "{body}");
     assert!(!body.contains("<script"), "{body}");
     assert!(!body.contains("<style"), "{body}");
     assert!(!body.contains("style="), "{body}");
@@ -345,7 +346,8 @@ async fn 時間切れを過ぎた問い合わせは_unavailable_の形で返す(
 }
 
 #[tokio::test]
-async fn どの答えにも_nosniff_と_no_referrer_を付け_画面には_csp_を付ける() {
+async fn どの答えにも_nosniff_を付け_画面は_referrer_を同じ_origin_だけに_ほかは_no_referrer_で_画面には_csp_を付ける()
+ {
     let app = common::app().await;
     for (path, html) in [("/", true), ("/healthz", false), ("/no/such", false)] {
         let (_, headers, _) = send(&app, get(path)).await;
@@ -354,9 +356,10 @@ async fn どの答えにも_nosniff_と_no_referrer_を付け_画面には_csp_�
             "nosniff",
             "{path}"
         );
+        // 画面は same-origin（no-referrer だと、ブラウザは同じ origin への form の POST にも Origin: null を付ける）。
         assert_eq!(
             headers.get(header::REFERRER_POLICY).unwrap(),
-            "no-referrer",
+            if html { "same-origin" } else { "no-referrer" },
             "{path}"
         );
         let csp = headers

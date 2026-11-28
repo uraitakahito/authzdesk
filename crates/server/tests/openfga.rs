@@ -64,6 +64,7 @@ struct Fixture {
     registry: authzdesk::registry::Registry,
     client: OpenFgaServiceClient<Channel>,
     env: Env,
+    openfga: Arc<OpenFga>,
 }
 
 async fn fixture() -> Fixture {
@@ -81,7 +82,8 @@ async fn fixture() -> Fixture {
     registry.add_app("webcapture", "people").await.unwrap();
     let service = authzdesk::Service {
         db: db.clone(),
-        checker: Checker::new(openfga, Limits::default()),
+        checker: Checker::new(openfga.clone(), Limits::default()),
+        ui: None,
     };
     let client = OpenFgaServiceClient::connect(env.url.clone())
         .await
@@ -94,6 +96,7 @@ async fn fixture() -> Fixture {
         registry,
         client,
         env,
+        openfga,
     }
 }
 
@@ -380,4 +383,35 @@ async fn 照らし直しは本物の_tuple_を読んで決める() {
     assert!(f.grants.reconcile(std::time::Duration::ZERO).await.unwrap() >= 2);
     assert_eq!(f.db.log_row(a).await.unwrap().unwrap().state, "done");
     assert_eq!(f.db.log_row(b).await.unwrap().unwrap().state, "abandoned");
+}
+
+#[tokio::test]
+#[ignore = "本物の OpenFGA が要る（CI の job openfga が --ignored で流す）"]
+async fn 区分に付いている_tuple_をみな読む() {
+    use authzdesk::decider::{Tuple, Tuples};
+    let mut f = fixture().await;
+    let (area, _) = registered(&f).await;
+    let object = format!("area:{area}");
+    let id = unique();
+    // 1 頁（既定 50 件）を越える数を付け、頁を続けて読むかも見る。
+    let viewers: Vec<String> = (0..60).map(|i| format!("user:idp/{id}-v{i:02}")).collect();
+    for chunk in viewers.chunks(20) {
+        let writes = chunk
+            .iter()
+            .map(|v| Fixture::tuple(v, "viewer", &object))
+            .collect();
+        f.write(writes, vec![]).await;
+    }
+    let editor = format!("user:idp/{id}-e");
+    f.write(vec![Fixture::tuple(&editor, "editor", &object)], vec![])
+        .await;
+    let found = f.openfga.read_object(&object).await.unwrap();
+    assert_eq!(found.len(), 62, "{found:?}");
+    assert!(found.contains(&Tuple {
+        subject: editor.clone(),
+        relation: "editor".to_owned(),
+        object: object.clone(),
+    }));
+    assert!(found.iter().any(|t| t.relation == "tenant"));
+    assert_eq!(found.iter().filter(|t| t.relation == "viewer").count(), 60);
 }

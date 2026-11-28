@@ -7,10 +7,11 @@ use authzdesk::check::{Checker, Limits};
 use authzdesk::db::Db;
 use authzdesk::decider::{Answer, BoxFuture, Decider, Question, Unreachable};
 
-/// 偽の判定の係。`allowed` の主体だけを許す。遅らせられ、受けた同時の件数の最大を数える。
+/// 偽の判定の係。`allowed` の主体と、`allowed_on` の（主体・区分）の組だけを許す（関係は見ない）。遅らせられ、受けた同時の件数の最大を数える。
 #[derive(Default)]
 pub struct Fake {
     pub allowed: Vec<String>,
+    pub allowed_on: Vec<(String, String)>,
     pub delay: Duration,
     pub fail: bool,
     pub now: AtomicUsize,
@@ -50,7 +51,13 @@ impl Decider for Fake {
                     if Some(i) == self.unavailable_at {
                         Answer::Unavailable
                     } else {
-                        Answer::Allowed(self.allowed.contains(&q.subject))
+                        Answer::Allowed(
+                            self.allowed.contains(&q.subject)
+                                || self
+                                    .allowed_on
+                                    .iter()
+                                    .any(|(s, a)| *s == q.subject && *a == q.area),
+                        )
                     }
                 })
                 .collect())
@@ -63,6 +70,7 @@ pub async fn service(fake: Arc<Fake>, limits: Limits) -> authzdesk::Service {
     authzdesk::Service {
         db: Db::open(":memory:").await.unwrap(),
         checker: Checker::new(fake, limits),
+        ui: None,
     }
 }
 
@@ -162,5 +170,22 @@ impl authzdesk::decider::Tuples for FakeTuples {
         tuple: &'a authzdesk::decider::Tuple,
     ) -> BoxFuture<'a, Result<(), Unreachable>> {
         Box::pin(self.change(tuple, false))
+    }
+    fn read_object<'a>(
+        &'a self,
+        object: &'a str,
+    ) -> BoxFuture<'a, Result<Vec<authzdesk::decider::Tuple>, Unreachable>> {
+        Box::pin(async move {
+            let mut found: Vec<authzdesk::decider::Tuple> = self
+                .set
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|t| t.object == object)
+                .cloned()
+                .collect();
+            found.sort_by(|a, b| (&a.relation, &a.subject).cmp(&(&b.relation, &b.subject)));
+            Ok(found)
+        })
     }
 }

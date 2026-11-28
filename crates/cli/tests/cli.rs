@@ -226,6 +226,7 @@ fn 登録の順に流すと_出した鍵で判定の_api_が答え_流し直し�
                 std::sync::Arc::new(openfga),
                 Default::default(),
             ),
+            ui: None,
         };
         let request = axum::http::Request::post("/api/check")
             .header("host", "127.0.0.1:8805")

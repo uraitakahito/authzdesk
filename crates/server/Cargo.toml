@@ -19,16 +19,31 @@ name = "authzdesk-server"
 path = "src/main.rs"
 
 [dependencies]
+# 画面の HTML（crates/server/templates/。callboard と同じ版）。
+askama = "0.16.1"
 authzdesk-core = { path = "../core" }
 authzdesk_sdk = { version = "0.0.0", path = "../authzdesk-sdk" }
 aws-smithy-http-server = "0.69.1"
 aws-smithy-types = "1.9.4"
-axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }
+axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio", "query", "form"] }
+# token の頭と中身・JWKS の鍵・乱数の id（base64url）。core と同じ版。
+base64 = "0.23.1"
 bytes = "1"
+# 認可の道の引数と、token の取り替えの本文。lock に前からある版（url が使う物）。
+form_urlencoded = "1.2"
 # 守りの層が、本文を上限まで読む・HEAD の答えの本文の大きさを見る。
 http-body = "1"
 http-body-util = "0.1"
 openfga-client = "0.6"
+# session の id・state・PKCE の verifier・CSRF の token の乱数。core と同じ版。
+rand = "0.10.4"
+# IdP（discovery・JWKS・token の取り替え・群の一覧）に行く HTTP の client。TLS は入れない（手元の IdP は http だけ。
+# 本番の IdP に TLS で行くのは v0.1.0 の外）。
+reqwest = { version = "0.13", default-features = false, features = ["json"] }
+# access token の署名（RS256 = RSASSA-PKCS1-v1_5 と SHA-256）を確かめる。確かめだけに使い、秘密の鍵は持たない。
+rsa = { version = "0.10", default-features = false, features = ["std", "pkcs1v15"] }
+# form と query の欄・IdP の答えの JSON を読む。
+serde = { version = "1", features = ["derive"] }
 # /healthz と、守りの層が断る答えの JSON。
 serde_json = "1"
 sha2 = "0.11.2"
@@ -42,6 +57,8 @@ tracing = { version = "0.1", default-features = false, features = ["std"] }
 tracing-subscriber = { version = "0.3", default-features = false, features = ["std", "fmt", "registry"] }
 
 [dev-dependencies]
+# 偽の IdP が、試験の中で RSA の鍵を作って token に署名する（鍵は repo に置かない）。
+rsa = { version = "0.10", features = ["pkcs1v15"] }
 # 試験が、/healthz の時刻の字を読み戻す。
 time = { version = "0.3", features = ["parsing"] }
 tower = { version = "0.5", features = ["util"] }

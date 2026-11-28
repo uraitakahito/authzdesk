@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block main %}
+<h1>authzdesk</h1>
+{%- if !configured %}
+<p class="notice">サインインが設定されていない（AUTHZDESK_OIDC_* が無い）。判定の API はそのまま使える。</p>
+{%- else if who.is_none() %}
+<p>区分の閲覧と編集を付け外しするには、IdP でサインインする。</p>
+{#- サインインは link にする（form の submit にすると、IdP への redirect が CSP の form-action 'self' に止められる）。 #}
+<p><a href="/auth/login" class="button">サインイン</a></p>
+{%- else if areas.is_empty() %}
+<p>管理する区分は無い。組の管理者にしてもらうと、ここに区分が出る。</p>
+{%- else %}
+<h2>管理する区分</h2>
+<ul class="areas">
+{%- for area in areas %}
+<li><a href="{{ area.href }}">{{ area.name }}</a></li>
+{%- endfor %}
+</ul>
+{%- endif %}
+{% endblock %}

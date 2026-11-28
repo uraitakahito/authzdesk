@@ -77,7 +77,7 @@ pub async fn guard(mut request: Request, next: Next) -> Response {
 
 /// `Origin` が、要求の `Host` から作った authzdesk 自身の origin（`http://<Host>`）と字で同じか。
 /// authzdesk は TLS を自分で持たない（host の中の口だけで答える）ので、`https://` は受けない。
-fn same_origin(origin: &HeaderValue, host: Option<&HeaderValue>) -> bool {
+pub(crate) fn same_origin(origin: &HeaderValue, host: Option<&HeaderValue>) -> bool {
     let (Ok(origin), Some(Ok(host))) = (origin.to_str(), host.map(HeaderValue::to_str)) else {
         return false;
     };
@@ -152,7 +152,11 @@ pub async fn limit(request: Request, next: Next) -> Response {
     }
 }
 
-/// どの答えにも、型の推し量りを止める header と、referrer を送らせない header を付け、画面（HTML）の答えには CSP を付ける。
+/// どの答えにも、型の推し量りを止める header と referrer の決まりを付け、画面（HTML）の答えには CSP を付ける。
+///
+/// referrer の決まりは、画面（HTML）だけ `same-origin`、ほか（JSON・CSS）は `no-referrer`。画面を `no-referrer` で配ると、
+/// ブラウザはその頁の form の POST に、同じ origin へでも `Origin: null` を付ける（Fetch の決まり）ので、書く道の
+/// `Origin` の照らしがみな断る。`same-origin` なら、同じ origin へは `Origin` を付け、よその site へは referrer を送らない。
 pub async fn stamp(request: Request, next: Next) -> Response {
     let mut response = next.run(request).await;
     let headers = response.headers_mut();
@@ -160,14 +164,14 @@ pub async fn stamp(request: Request, next: Next) -> Response {
         header::X_CONTENT_TYPE_OPTIONS,
         HeaderValue::from_static("nosniff"),
     );
-    headers.insert(
-        header::REFERRER_POLICY,
-        HeaderValue::from_static("no-referrer"),
-    );
     let html = headers
         .get(header::CONTENT_TYPE)
         .and_then(|v| v.to_str().ok())
         .is_some_and(|v| v.starts_with("text/html"));
+    headers.insert(
+        header::REFERRER_POLICY,
+        HeaderValue::from_static(if html { "same-origin" } else { "no-referrer" }),
+    );
     if html {
         headers.insert(
             header::CONTENT_SECURITY_POLICY,
