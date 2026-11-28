@@ -1,4 +1,4 @@
-# OpenFGA の天井の測り（bench/ceiling.sh）の data: 組 100・区分 1000・関係の組 約 9.5k と、check の本文 20000 行（鍵を散らす。許すと許さないが混ざる）。
+# OpenFGA の天井の測り（bench/ceiling.sh）の data: 組 100・区分 1000・関係の組 9,300 と、check の本文 20000 行（鍵を散らす。許すと許さないが混ざる）。
 import json, random, sys
 random.seed(1)
 store, model = sys.argv[1], sys.argv[2]
