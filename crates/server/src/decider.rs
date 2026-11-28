@@ -191,8 +191,12 @@ impl Decider for OpenFga {
         &'a self,
         questions: &'a [Question],
     ) -> BoxFuture<'a, Result<Vec<Answer>, Unreachable>> {
-        // まだ空の実装（段 2 の試験の後に足す）。
-        let _ = (Self::check, Self::batch_check);
-        Box::pin(async move { Ok(vec![Answer::Allowed(false); questions.len()]) })
+        Box::pin(async move {
+            match questions {
+                [] => Ok(Vec::new()),
+                [one] => self.check(one).await,
+                many => self.batch_check(many).await,
+            }
+        })
     }
 }

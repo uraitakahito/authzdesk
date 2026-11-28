@@ -36,9 +36,11 @@ impl Db {
 
     /// 鍵の hash から、やめていない資格の使い手を引く。無ければ None。
     pub async fn app_for_key_hash(&self, key_hash: &str) -> Result<Option<String>, sqlx::Error> {
-        let _ = key_hash;
-        Ok(None)
-}
+        sqlx::query_scalar("SELECT app FROM credentials WHERE key_hash = ? AND revoked_at IS NULL")
+            .bind(key_hash)
+            .fetch_optional(&self.pool)
+            .await
+    }
 
     /// 資格を足す（鍵の hash と使い手）。段 3 の `authzdesk key issue` と、試験が使う。
     pub async fn add_credential(&self, app: &str, key_hash: &str) -> Result<(), sqlx::Error> {

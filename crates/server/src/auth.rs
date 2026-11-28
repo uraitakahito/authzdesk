@@ -11,10 +11,33 @@ use crate::db::Db;
 use crate::errors::{Text, reply};
 
 pub async fn auth(State(db): State<Db>, mut request: Request, next: Next) -> Response {
-    // まだ空の実装（段 2 の試験の後に足す）。
-    let _ = (db, unauthorized);
-    request.extensions_mut().insert(App(String::new()));
-    next.run(request).await
+    let key = request
+        .headers()
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer "))
+        .filter(|k| authzdesk_core::credential::looks_like_key(k));
+    let Some(key) = key else {
+        return unauthorized();
+    };
+    match db
+        .app_for_key_hash(&authzdesk_core::credential::key_hash(key))
+        .await
+    {
+        Ok(Some(app)) => {
+            request.extensions_mut().insert(App(app));
+            next.run(request).await
+        }
+        Ok(None) => unauthorized(),
+        Err(e) => {
+            tracing::warn!(error = %e, "資格の表を読めない");
+            reply(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "Unavailable",
+                &Text::new("errors.unavailable"),
+            )
+        }
+    }
 }
 
 fn unauthorized() -> Response {

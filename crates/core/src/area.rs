@@ -3,8 +3,7 @@
 /// 区分の名の頭の使い手（最初の `/` の前）。`/` が無ければ None。
 /// よその使い手の区分かは、これと資格の使い手で決める（OpenFGA に余計に訊かない）。
 pub fn app_of(area: &str) -> Option<&str> {
-    let _ = area;
-    None
+    area.split_once('/').map(|(app, _)| app)
 }
 
 #[cfg(test)]

@@ -8,20 +8,32 @@ pub const PREFIX: &str = "azd_";
 
 /// 新しい鍵を作る。
 pub fn new_key() -> String {
-    // まだ空の実装（段 2 の試験の後に足す）。
-    String::new()
+    use base64::Engine as _;
+    let mut bytes = [0u8; 32];
+    rand::fill(&mut bytes);
+    format!(
+        "{PREFIX}{}",
+        base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
+    )
 }
 
 /// 鍵の hash（SHA-256 の 16 進・小文字・64 字）。表に置き、表を引くのに使う。
 pub fn key_hash(key: &str) -> String {
-    let _ = key;
-    String::new()
+    use sha2::Digest as _;
+    sha2::Sha256::digest(key.as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 /// 鍵の形（`azd_` と 43 字の base64url）か。形の違う物は、表を引かずに断る。
 pub fn looks_like_key(key: &str) -> bool {
-    let _ = key;
-    false
+    key.strip_prefix(PREFIX).is_some_and(|rest| {
+        rest.len() == 43
+            && rest
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    })
 }
 
 #[cfg(test)]

@@ -85,8 +85,60 @@ impl Checker {
 
     /// 使い手 `app` の問いに答える。答えは問いと同じ順。
     pub async fn decide(&self, app: &str, questions: &[Question]) -> Result<Vec<Outcome>, Refusal> {
-        // まだ空の実装（段 2 の試験の後に足す）。
-        let _ = (app, &self.decider, &self.admission, &self.openfga);
-        Ok(vec![Outcome::Allowed(false); questions.len()])
-}
+        let deadline = Instant::now() + self.limits.deadline;
+        let count = u32::try_from(questions.len()).map_err(|_| Refusal::Overloaded)?;
+        // 受け入れ: 待たない。
+        let _admitted = self
+            .admission
+            .clone()
+            .try_acquire_many_owned(count)
+            .map_err(|_| Refusal::Overloaded)?;
+
+        // よその使い手の区分は、OpenFGA に訊かない。
+        let mine: Vec<usize> = (0..questions.len())
+            .filter(|&i| authzdesk_core::area::app_of(&questions[i].area) == Some(app))
+            .collect();
+        for q in questions {
+            if q.subject.starts_with("actor:") {
+                // castlist から役割を引いて渡すのは、柵の使い手を足す時（まだ支えていない）。誰が訊いているかを残す。
+                tracing::info!(app, area = %q.area, "actor の問い（役割はまだ渡さないので false になる）");
+            }
+        }
+        let mut outcomes = vec![Outcome::ForeignArea; questions.len()];
+        if mine.is_empty() {
+            return Ok(outcomes);
+        }
+        let asked: Vec<Question> = mine.iter().map(|&i| questions[i].clone()).collect();
+
+        // OpenFGA の枠: 件数ぶんを 1 度に取る。締め切りの内だけ待つ。
+        let need = u32::try_from(asked.len()).map_err(|_| Refusal::Overloaded)?;
+        let _slot =
+            tokio::time::timeout_at(deadline, self.openfga.clone().acquire_many_owned(need))
+                .await
+                .map_err(|_| Refusal::Overloaded)?
+                .map_err(|_| Refusal::Unavailable)?;
+
+        let answers = tokio::time::timeout_at(deadline, self.decider.decide(&asked))
+            .await
+            .map_err(|_| Refusal::Unavailable)?
+            .map_err(|e| {
+                tracing::warn!(error = %e.0, "OpenFGA に届かない");
+                Refusal::Unavailable
+            })?;
+        if answers.len() != asked.len() {
+            tracing::warn!(
+                want = asked.len(),
+                got = answers.len(),
+                "OpenFGA の答えの数が問いと合わない"
+            );
+            return Err(Refusal::Unavailable);
+        }
+        for (&i, answer) in mine.iter().zip(answers) {
+            outcomes[i] = match answer {
+                Answer::Allowed(allowed) => Outcome::Allowed(allowed),
+                Answer::Unavailable => Outcome::Unavailable,
+            };
+        }
+        Ok(outcomes)
+    }
 }
