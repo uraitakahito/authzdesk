@@ -1,0 +1,246 @@
+//! 受け入れの試験: 本物の binary（authzdesk-server）を空いた port で起こし、生の HTTP/1.1 で叩く。
+// 試験の道具は同期で書く（async の中ではないので、糸を塞いでも困らない）。
+#![allow(clippy::disallowed_methods)]
+
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpStream;
+use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+/// 起こす binary。
+fn binary() -> &'static str {
+    env!("CARGO_BIN_EXE_authzdesk-server")
+}
+
+/// 設定の環境変数を付けた命令（外の `AUTHZDESK_…` は渡さない）。
+fn command(env: &[(&str, &str)]) -> Command {
+    let mut command = Command::new(binary());
+    for (name, _) in std::env::vars() {
+        if name.starts_with("AUTHZDESK_") {
+            command.env_remove(name);
+        }
+    }
+    command.envs(env.iter().copied());
+    command
+}
+
+/// 起こした authzdesk-server。落とす時に止める。
+struct Server {
+    child: Child,
+    port: u16,
+    /// 起きた時の 1 行（`authzdesk <版> listen=…`）。
+    line: String,
+    /// その後に stdout に出た行。
+    lines: Arc<Mutex<Vec<String>>>,
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+impl Server {
+    /// port を 0 にして起こし（空いた port を OS に選ばせる）、stdout に出た待ち受けの行から、取れた port を読む。
+    fn start() -> Self {
+        let mut child = command(&[("AUTHZDESK_LISTEN", "127.0.0.1:0")])
+            .stdout(Stdio::piped())
+            .spawn()
+            .expect("authzdesk-server を起こす");
+        let mut lines = BufReader::new(child.stdout.take().expect("stdout")).lines();
+        let line = lines
+            .next()
+            .expect("起きた時の行が出る")
+            .expect("stdout を読む");
+        let port = line
+            .split_whitespace()
+            .find_map(|word| word.strip_prefix("listen=127.0.0.1:"))
+            .and_then(|port| port.parse().ok())
+            .unwrap_or_else(|| panic!("待ち受けの行に port が無い: {line}"));
+        // 残りの行は読み続けて残す（pipe を詰まらせない）。
+        let rest: Arc<Mutex<Vec<String>>> = Arc::default();
+        let sink = rest.clone();
+        std::thread::spawn(move || {
+            for line in lines.map_while(Result::ok) {
+                sink.lock().unwrap().push(line);
+            }
+        });
+        Self {
+            child,
+            port,
+            line,
+            lines: rest,
+        }
+    }
+
+    /// 生の要求を送り、状態と、答えの全部（頭と本文）を読む。
+    fn send(&self, request: &str) -> (u16, String) {
+        let mut stream = TcpStream::connect(("127.0.0.1", self.port)).expect("つなぐ");
+        stream
+            .set_read_timeout(Some(Duration::from_secs(10)))
+            .unwrap();
+        stream.write_all(request.as_bytes()).unwrap();
+        let mut answer = String::new();
+        stream.read_to_string(&mut answer).expect("答えを読む");
+        let status = answer
+            .split_whitespace()
+            .nth(1)
+            .and_then(|s| s.parse().ok())
+            .unwrap_or_else(|| panic!("状態が読めない: {answer}"));
+        (status, answer)
+    }
+
+    fn get(&self, path: &str, host: &str) -> (u16, String) {
+        self.send(&format!(
+            "GET {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n"
+        ))
+    }
+
+    /// stdout に、`words` をみな含む行が出るまで待つ（2 秒まで）。出なければ、出た行を付けて落とす。
+    fn logged(&self, words: &[&str]) -> String {
+        let started = Instant::now();
+        loop {
+            let lines = self.lines.lock().unwrap().clone();
+            if let Some(line) = lines.iter().find(|l| words.iter().all(|w| l.contains(w))) {
+                return line.clone();
+            }
+            assert!(
+                started.elapsed() < Duration::from_secs(2),
+                "{words:?} の行が記録に無い: {lines:#?}"
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    /// 止める合図（SIGTERM か SIGINT）を送り、終わるのを待つ。
+    fn signal(mut self, name: &str) -> ExitStatus {
+        let status = Command::new("kill")
+            .arg(format!("-{name}"))
+            .arg(self.child.id().to_string())
+            .status()
+            .expect("kill");
+        assert!(status.success());
+        let started = Instant::now();
+        loop {
+            if let Some(status) = self.child.try_wait().expect("try_wait") {
+                return status;
+            }
+            assert!(
+                started.elapsed() < Duration::from_secs(10),
+                "止める合図の後、10 秒で終わらない"
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+}
+
+#[test]
+fn 起きて_healthz_に答え_外の_host_を断り_止める合図で自分から終わる() {
+    let server = Server::start();
+    // 起きた時の行に、版と、待ち受けた所が出る。
+    assert!(
+        server
+            .line
+            .contains(&format!("authzdesk {} listen=", env!("CARGO_PKG_VERSION"))),
+        "{}",
+        server.line
+    );
+
+    let (status, answer) = server.get("/healthz", "127.0.0.1");
+    assert_eq!(status, 200, "{answer}");
+    assert!(answer.contains(r#""status":"ok""#), "{answer}");
+
+    let (status, answer) = server.get("/healthz", "evil.example");
+    assert_eq!(status, 403, "{answer}");
+    assert!(
+        answer
+            .to_ascii_lowercase()
+            .contains("x-amzn-errortype: forbidden"),
+        "{answer}"
+    );
+
+    // 入口の画面には CSP が付く。
+    let (status, answer) = server.get("/", "localhost");
+    assert_eq!(status, 200, "{answer}");
+    assert!(answer.contains("画面はまだ有りません"), "{answer}");
+    assert!(
+        answer.to_ascii_lowercase().contains(
+            "content-security-policy: default-src 'none'; script-src 'self'; style-src 'self';"
+        ),
+        "{answer}"
+    );
+
+    // 本物の接続でも、HEAD は本文なしで、GET と同じ Content-Length。
+    let (status, answer) =
+        server.send("HEAD / HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n");
+    assert_eq!(status, 200, "{answer}");
+    assert!(answer.ends_with("\r\n\r\n"), "{answer}");
+    assert!(
+        answer.to_ascii_lowercase().contains("content-length: "),
+        "{answer}"
+    );
+
+    let status = server.signal("TERM");
+    assert_eq!(status.code(), Some(0), "{status:?}");
+}
+
+#[test]
+fn ctrl_c_の合図でも_自分から終わる() {
+    let server = Server::start();
+    let (status, _) = server.get("/healthz", "127.0.0.1");
+    assert_eq!(status, 200);
+    let status = server.signal("INT");
+    assert_eq!(status.code(), Some(0), "{status:?}");
+}
+
+#[test]
+fn 守りが断った要求を_記録に残す() {
+    let server = Server::start();
+    // 守りが断った要求は、訳と Host と道を 1 行に残す。
+    let (status, _) = server.get("/x/y", "evil.example");
+    assert_eq!(status, 403);
+    let line = server.logged(&["refused", "evil.example"]);
+    assert!(line.contains("reason=\"host\""), "{line}");
+    assert!(line.contains("/x/y"), "{line}");
+    let (status, _) = server.send(
+        "POST / HTTP/1.1\r\nHost: 127.0.0.1\r\nOrigin: http://evil.example\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+    );
+    assert_eq!(status, 403);
+    let line = server.logged(&["refused", "reason=\"origin\""]);
+    assert!(line.contains("http://evil.example"), "{line}");
+    // 断らない要求は、行を残さない。
+    let (status, _) = server.get("/healthz", "127.0.0.1");
+    assert_eq!(status, 200);
+    let lines = server.lines.lock().unwrap().clone();
+    assert!(
+        !lines
+            .iter()
+            .any(|l| l.contains("path=/healthz") && l.contains("method=GET")),
+        "{lines:#?}"
+    );
+}
+
+#[test]
+fn 待ち受ける所が読めない値なら_訳を出して起きない() {
+    for listen in ["なんでも", "127.0.0.1", "127.0.0.1:99999"] {
+        let output = command(&[("AUTHZDESK_LISTEN", listen)])
+            .output()
+            .expect("authzdesk-server を起こす");
+        assert_eq!(output.status.code(), Some(1), "{listen}");
+        let out = String::from_utf8_lossy(&output.stdout);
+        assert!(out.contains("ERROR"), "{listen}: {out}");
+        assert!(out.contains("AUTHZDESK_LISTEN"), "{listen}: {out}");
+        assert!(out.contains(listen), "{listen}: {out}");
+        assert!(!out.contains(" listen="), "{out}");
+    }
+}
+
+#[test]
+fn 引数を付けると_使い方を出して_2_で終わる() {
+    let output = command(&[]).arg("serve").output().expect("起こす");
+    assert_eq!(output.status.code(), Some(2));
+    let err = String::from_utf8_lossy(&output.stderr);
+    assert!(err.contains("使い方: authzdesk-server"), "{err}");
+}
