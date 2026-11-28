@@ -2,7 +2,6 @@
 {
   // roster push が、push の前に流す確かめ（書き方は roster の docs-site の設定のページの「push の前の確かめ」）。
   // CI（ci.yml の test と docs.yml）の中で手元で速く流せる物。試験と、依存の弱点・license の検査は CI に任せる。
-  // roster push は origin/main のこの欄を読むので、変えた一覧は merge の後から効く。
   "push": {
     "checks": [
       {
@@ -32,6 +31,8 @@
     // 付け外しの画面も出なくなる。付け外しの記録（SQLite）は volume authzdesk-data に在る。
     // 起こす・止める・版を上げるのは、usagescope・callboard と同じ「TPM に相談」（guard: tpm。DevOps Engineer 担当だけが打てる）。
     // 抱える OpenFGA とその Postgres の container は、段 5（配る）で名を決めて足す。
+    // この repo は roster の project の folder の外に在るので、roster がこの宣言を読むのは、project の folder の設定の
+    // folders に ../authzdesk を書いてから（書くまでは、この宣言は効かない）。
     // 手元の試しと測りの使い捨ての container は、この名を使わない（口 18850〜18859・名は authzdesk-test-* など）。
     "authzdesk": {
       "guard": "tpm",
