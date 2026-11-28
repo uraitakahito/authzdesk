@@ -51,9 +51,22 @@ async fn serve() -> Result<(), Box<dyn std::error::Error>> {
         settings.openfga.token.as_deref(),
     )?;
     openfga.ensure_model().await?;
+    let openfga = std::sync::Arc::new(openfga);
+    // 付け外しの記録の「未」を、起きた時と間合いごとに照らし直す。
+    let grants = authzdesk::grants::Grants::new(db.clone(), openfga.clone(), openfga.clone());
+    let every = settings.reconcile_every;
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(every);
+        loop {
+            tick.tick().await;
+            if let Err(e) = grants.reconcile(authzdesk::grants::RECONCILE_MIN_AGE).await {
+                tracing::warn!(error = %e, "照らし直しが落ちた（次の間合いで、もう 1 度）");
+            }
+        }
+    });
     let service = authzdesk::Service {
         db,
-        checker: authzdesk::check::Checker::new(std::sync::Arc::new(openfga), settings.limits),
+        checker: authzdesk::check::Checker::new(openfga, settings.limits),
     };
     // 待ち受けた所を出す（port を 0 にして空いた port を取らせた時も、取れた port が読める）。
     tracing::info!(

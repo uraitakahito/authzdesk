@@ -86,6 +86,12 @@ name = "authzdesk-cli"
 version = "0.1.0"
 dependencies = [
  "authzdesk-core",
+ "authzdesk-server",
+ "axum",
+ "http-body-util",
+ "serde_json",
+ "tokio",
+ "tower 0.5.3",
 ]
 
 [[package]]

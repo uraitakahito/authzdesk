@@ -6,7 +6,8 @@ use std::pin::Pin;
 
 use openfga_client::client::{
     BatchCheckItem, BatchCheckRequest, CheckRequest, CheckRequestTupleKey, ConsistencyPreference,
-    OpenFgaServiceClient, ReadAuthorizationModelRequest,
+    OpenFgaServiceClient, ReadAuthorizationModelRequest, ReadRequest, ReadRequestTupleKey,
+    TupleKey, TupleKeyWithoutCondition, WriteRequest, WriteRequestDeletes, WriteRequestWrites,
 };
 use openfga_client::tonic;
 use openfga_client::tonic::service::interceptor::InterceptedService;
@@ -54,6 +55,24 @@ pub trait Decider: Send + Sync + 'static {
         questions: &'a [Question],
         batch: bool,
     ) -> BoxFuture<'a, Result<Vec<Answer>, Unreachable>>;
+}
+
+/// tuple 1 つ（主体・関係・物）。物は型を付けた字（`area:…`・`tenant:…`）。
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Tuple {
+    pub subject: String,
+    pub relation: String,
+    pub object: String,
+}
+
+/// tuple を読み書きする所（付け外しと登録と照らし直しが使う）。本物は OpenFGA、試験は偽の物。
+pub trait Tuples: Send + Sync + 'static {
+    /// 在るか（強い一貫で読む）。
+    fn exists<'a>(&'a self, tuple: &'a Tuple) -> BoxFuture<'a, Result<bool, Unreachable>>;
+    /// 書く（もう在っても誤りにしない）。
+    fn write<'a>(&'a self, tuple: &'a Tuple) -> BoxFuture<'a, Result<(), Unreachable>>;
+    /// 消す（もう無くても誤りにしない）。
+    fn delete<'a>(&'a self, tuple: &'a Tuple) -> BoxFuture<'a, Result<(), Unreachable>>;
 }
 
 type Client = OpenFgaServiceClient<InterceptedService<Channel, Bearer>>;
@@ -230,5 +249,78 @@ impl Decider for OpenFga {
                 many => self.batch_check(many).await,
             }
         })
+    }
+}
+
+impl OpenFga {
+    async fn write_request(
+        &self,
+        writes: Option<WriteRequestWrites>,
+        deletes: Option<WriteRequestDeletes>,
+    ) -> Result<(), Unreachable> {
+        self.client
+            .clone()
+            .write(WriteRequest {
+                store_id: self.store_id.clone(),
+                authorization_model_id: self.model_id.clone(),
+                writes,
+                deletes,
+            })
+            .await
+            .map(|_| ())
+            .map_err(|e| Unreachable::from_status(&e))
+    }
+}
+
+impl Tuples for OpenFga {
+    fn exists<'a>(&'a self, tuple: &'a Tuple) -> BoxFuture<'a, Result<bool, Unreachable>> {
+        Box::pin(async move {
+            let response = self
+                .client
+                .clone()
+                .read(ReadRequest {
+                    store_id: self.store_id.clone(),
+                    tuple_key: Some(ReadRequestTupleKey {
+                        user: tuple.subject.clone(),
+                        relation: tuple.relation.clone(),
+                        object: tuple.object.clone(),
+                    }),
+                    page_size: Some(1),
+                    consistency: ConsistencyPreference::HigherConsistency as i32,
+                    ..Default::default()
+                })
+                .await
+                .map_err(|e| Unreachable::from_status(&e))?;
+            Ok(!response.into_inner().tuples.is_empty())
+        })
+    }
+
+    fn write<'a>(&'a self, tuple: &'a Tuple) -> BoxFuture<'a, Result<(), Unreachable>> {
+        Box::pin(self.write_request(
+            Some(WriteRequestWrites {
+                tuple_keys: vec![TupleKey {
+                    user: tuple.subject.clone(),
+                    relation: tuple.relation.clone(),
+                    object: tuple.object.clone(),
+                    condition: None,
+                }],
+                on_duplicate: "ignore".to_owned(),
+            }),
+            None,
+        ))
+    }
+
+    fn delete<'a>(&'a self, tuple: &'a Tuple) -> BoxFuture<'a, Result<(), Unreachable>> {
+        Box::pin(self.write_request(
+            None,
+            Some(WriteRequestDeletes {
+                tuple_keys: vec![TupleKeyWithoutCondition {
+                    user: tuple.subject.clone(),
+                    relation: tuple.relation.clone(),
+                    object: tuple.object.clone(),
+                }],
+                on_missing: "ignore".to_owned(),
+            }),
+        ))
     }
 }

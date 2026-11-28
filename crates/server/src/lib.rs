@@ -11,7 +11,9 @@ pub mod db;
 pub mod decider;
 mod errors;
 mod generated;
+pub mod grants;
 mod guard;
+pub mod registry;
 
 pub use api::App;
 

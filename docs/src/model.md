@@ -21,7 +21,7 @@ authzdesk は、どの使い手（Web Capture・pagetray など）も、1 つの
 | `can_edit` | 区分の `editor`、組の `manager` |
 | `can_manage` | 組の `manager` |
 
-型の定義では書き分けられない決まりは、authzdesk の書く口で守る（段 3 で足す）:
+型の定義では書き分けられない決まりは、authzdesk の書く口で守る（「登録と付け外し」）:
 
 - 組と区分の結び付き（`tenant` の `app`・`area` の `tenant`）は、登録の命令だけが書く。
 - 付け外しの API が書いてよいのは、区分の `viewer`・`editor` だけ（`manager` は登録の命令）。
@@ -47,7 +47,7 @@ API は Smithy で定義する（repo の `model/`）。castlist と同じく、
 
 ### 判定の決まり
 
-- **資格**: authzdesk は鍵の SHA-256 の hash だけを持ち（SQLite の `AUTHZDESK_DB`）、問いのたびに引く（覚えない）。やめた鍵は、次の要求から 401。`Authorization` の scheme（`Bearer`）は大文字と小文字を問わない。資格の表を読めない時は 503 `errors.storeUnavailable`。鍵を出す命令（`authzdesk key issue`）は段 3 で足す。
+- **資格**: authzdesk は鍵の SHA-256 の hash だけを持ち（SQLite の `AUTHZDESK_DB`）、問いのたびに引く（覚えない）。やめた鍵は、次の要求から 401。`Authorization` の scheme（`Bearer`）は大文字と小文字を問わない。資格の表を読めない時は 503 `errors.storeUnavailable`。鍵を出す・やめるのは登録の命令（「登録と付け外し」）。
 - **道**: 判定の 2 つの道は `POST` だけを受ける。ほかの method は、守りの層と同じ形の 405 `errors.method`。
 - **一貫**: 毎回 `HIGHER_CONSISTENCY` で訊く。一括は OpenFGA の `BatchCheck` を 1 回呼び、答えを問いの番号（`correlation_id`）で並べ直す。OpenFGA の check の cache は既定（無効）のままでよい（`HIGHER_CONSISTENCY` は cache を通らない）。
 - **背圧**: 受け入れの件数（一括は件数で数える）が上限（既定 256）を越えれば、待たずに 503 `errors.overloaded`。OpenFGA に同時に訊く件数も上限（既定 100。一括の 50 件より大きくする）で絞り、空くまで待つ。使い手ごとの枠は無い（1 つの使い手が上限を使い切ると、ほかの使い手も 503 になる。2 つ目の使い手を足す時に見直す）。枠は来た順に渡すので、一括の 50 件が枠を待つ間は、後から来た 1 件も待つ（段 6 の測りで見る）。受け入れの上限は 50 以上にする（一括の 50 件より小さいと、一括がいつも混んでいる扱いになる）。
