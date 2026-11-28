@@ -14,6 +14,16 @@ impl Text {
         Self { key, n: None }
     }
 
+    /// 字の鍵。
+    pub const fn key(&self) -> &'static str {
+        self.key
+    }
+
+    /// 字の `{{n}}` に入れる数。
+    pub const fn n(&self) -> Option<u64> {
+        self.n
+    }
+
     /// 字の `{{n}}` に入れる数を付ける。
     pub const fn with_n(mut self, n: u64) -> Self {
         self.n = Some(n);
@@ -31,13 +41,18 @@ impl std::fmt::Display for Text {
     }
 }
 
-/// 鍵の日本語の字（callboard の同じ鍵の字と同じ。`errors.origin`・`errors.method`・`errors.notFound` は authzdesk の物）。
+/// 鍵の日本語の字（callboard の同じ鍵の字と同じ。`errors.origin`・`errors.method`・`errors.notFound` と、
+/// 資格・判定の鍵は authzdesk の物）。
 fn ja(key: &'static str) -> &'static str {
     match key {
         "errors.host" => "Host は 127.0.0.1 か localhost だけを受ける",
         "errors.origin" => "よその site のページからは書けない",
         "errors.method" => "この道は、この method を受けない",
         "errors.notFound" => "その道は無い",
+        "errors.unauthorized" => "資格（Authorization: Bearer <使い手の鍵>）が無いか、違う",
+        "errors.foreignArea" => "この資格の使い手の区分でない",
+        "errors.overloaded" => "混んでいる。少し待ってから送り直す",
+        "errors.unavailable" => "判定の係（OpenFGA）に届かない。少し待ってから送り直す",
         "errors.tooSlow.seconds" => "時間がかかりすぎた（{{n}} 秒）。少し待ってから送り直す",
         "errors.tooSlow.ms" => "時間がかかりすぎた（{{n}} ms）。少し待ってから送り直す",
         "errors.tooLarge" => "本文は {{n}} MiB まで",

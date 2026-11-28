@@ -20,15 +20,23 @@ path = "src/main.rs"
 
 [dependencies]
 authzdesk-core = { path = "../core" }
+authzdesk_sdk = { version = "0.0.0", path = "../authzdesk-sdk" }
+aws-smithy-http-server = "0.69.1"
+aws-smithy-types = "1.9.4"
 axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }
+bytes = "1"
 # 守りの層が、本文を上限まで読む・HEAD の答えの本文の大きさを見る。
 http-body = "1"
 http-body-util = "0.1"
+openfga-client = "0.6"
 # /healthz と、守りの層が断る答えの JSON。
 serde_json = "1"
+sha2 = "0.11.2"
+sqlx = { version = "0.9.1", default-features = false, features = ["sqlite", "runtime-tokio", "macros", "migrate"] }
 # /healthz の今の時刻（RFC 3339）。
 time = { version = "0.3", features = ["formatting"] }
 tokio = { version = "1.54", features = ["rt-multi-thread", "macros", "net", "signal", "time"] }
+tower = { version = "0.5", features = ["util"] }
 tracing = { version = "0.1", default-features = false, features = ["std"] }
 # 時刻つきの記録（stdout）。
 tracing-subscriber = { version = "0.3", default-features = false, features = ["std", "fmt", "registry"] }
