@@ -1,0 +1,6 @@
+f ./authzdesk
+f ./authzdesk-server
+d ./data
+d ./licenses
+f ./licenses/authzdesk-LICENSE
+f ./licenses/minicbor-LICENSE.md

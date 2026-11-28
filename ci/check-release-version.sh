@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# release の tag が、出す版と合うかを見る。合わなければ exit 1（release を出す段で、release の workflow が初めに打つ。まだ workflow は無い）。
+# release の tag が、出す版と合うかを見る。合わなければ exit 1（release の workflow（.github/workflows/release.yml）の check が初めに打つ）。
 #   1. tag が `v<版>` で、<版> が Cargo.toml の初めの `version = "…"` の行の値と同じ
 #   2. CHANGELOG.md に、その版の節（`## <版>` の行）がある
 # 試験は ci/test-check-release-version.sh。

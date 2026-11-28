@@ -7,6 +7,11 @@
 - [画面とサインイン](ui.md)
 - [速さの測り](bench.md)
 
+# 使う
+
+- [動かす](run.md)
+
 # 作る
 
+- [release を出す](release.md)
 - [開発](development.md)

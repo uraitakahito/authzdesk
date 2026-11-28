@@ -30,7 +30,8 @@ jobs:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     env:
-      # OpenFGA の CLI の版。上げる時は、release の file（linux amd64）の SHA-256（release の checksums.txt）も一緒に上げる。
+      # OpenFGA の CLI の版。上げる時は、release の file（linux amd64）の SHA-256（release の checksums.txt）も一緒に上げる
+      # （job openfga も。linux arm64 の物を使う job image と release.yml も、同じ版にそろえる）。
       FGA_VERSION: 0.8.2
       FGA_SHA256: e48c4a73cf68031fe9fc0827f1462a9b2d6981e3d2e9b82f1e1c2e120c293443
     steps:
@@ -108,6 +109,41 @@ jobs:
       - run: cargo test --locked --workspace --exclude authzdesk_sdk -- --ignored
       - if: failure()
         run: docker logs openfga | tail -50
+  image:
+    if: github.event_name != 'schedule'
+    # 動かす機械（Apple Container の動く Apple silicon）と同じ CPU の種類（arm64）で作る。
+    runs-on: ubuntu-24.04-arm
+    # image の中で、server と命令の release の build（lto）を、cache 無しで初めから流す。
+    # ほかの job より長くかかるので、時間切れは長めに取る（止まった build を、既定の 6 時間は待たない）。
+    timeout-minutes: 45
+    env:
+      # 秘密の走査の道具。release.yml と同じ値にする。
+      GITLEAKS_VERSION: 8.30.1
+      GITLEAKS_SHA256: e4a487ee7ccd7d3a7f7ec08657610aa3606637dab924210b3aee62570fb4b080
+      # OpenFGA の CLI（ci/smoke-image.sh が store と model を作る）。版は job fga と同じにし、上げる時は、release の file
+      # （linux arm64）の SHA-256（release の checksums.txt）も一緒に上げる。release.yml と同じ値にする。
+      FGA_VERSION: 0.8.2
+      FGA_SHA256: 53466aa8fa3bcdf00aa118aabb90c81aedc178501169f53df167aac4e4638e3a
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # 出どころの記録（provenance・SBOM）は付けない。付ける時は、中身を見てから。
+      - run: docker build --provenance=false --sbom=false -t authzdesk:ci -f Containerfile .
+      - name: gitleaks を入れる（版と checksum を固定）
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/gitleaks.tar.gz" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_arm64.tar.gz"
+          echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/gitleaks.tar.gz" | sha256sum -c -
+          sudo tar -xzf "$RUNNER_TEMP/gitleaks.tar.gz" -C /usr/local/bin gitleaks
+      - name: fga を入れる（版と checksum を固定）
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/fga.tar.gz" \
+            "https://github.com/openfga/cli/releases/download/v${FGA_VERSION}/fga_${FGA_VERSION}_linux_arm64.tar.gz"
+          echo "${FGA_SHA256}  $RUNNER_TEMP/fga.tar.gz" | sha256sum -c -
+          sudo tar -xzf "$RUNNER_TEMP/fga.tar.gz" -C /usr/local/bin fga
+      - name: image に、入ってよい物だけが入っているか（中身の一覧・設定・秘密の走査）
+        run: ci/check-image.sh authzdesk:ci
+      - name: 空の image の中で起き、本物の OpenFGA と並べて登録と判定ができ、断るべき物を断り、止めて起こし直しても鍵が残るか
+        run: ci/smoke-image.sh authzdesk:ci
   advisories:
     runs-on: ubuntu-latest
     steps:
