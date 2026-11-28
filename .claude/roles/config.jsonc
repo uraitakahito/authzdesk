@@ -31,13 +31,17 @@
     ],
   },
   "infra": {
-    // 権限管理のサービス（authzdesk の container・127.0.0.1:8805）。止めると、使い手（Web Capture など）の判定が 503 になり、
-    // 付け外しの画面も出なくなる。付け外しの記録（SQLite）は volume authzdesk-data に在る。
+    // 権限管理のサービス（authzdesk の container authzdesk.box・127.0.0.1:8805）と、それが抱える OpenFGA の container
+    // authzdesk-openfga.box・その Postgres の container authzdesk-pg.box（どちらも publish しない）。止めると、使い手
+    // （Web Capture など）の判定が 503 になり、付け外しの画面も出なくなる。資格と付け外しの記録（SQLite）は volume authzdesk-data に、
+    // OpenFGA の tuple と model は volume authzdesk-pg-data に在る。
     // 起こす・止める・版を上げるのは、usagescope・callboard と同じ「TPM に相談」（guard: tpm。DevOps Engineer 担当だけが打てる）。
-    // 抱える OpenFGA とその Postgres の container は、段 5（配る）で名を決めて足す。
+    // network は宣言しない: 3 つとも兄弟と同じ default の network に置き、.box の名でつなぐ（自前の network authzdesk を宣言すると、
+    // 字の含みで、測りの network authzdesk-bench の後片付けまで止まる）。
     // この repo は roster の project の folder の外に在るので、roster がこの宣言を読むのは、project の folder の設定の
     // folders に ../authzdesk を書いてから（書くまでは、この宣言は効かない）。
-    // 手元の試しと測りの使い捨ての container は、この名を使わない（口 18850〜18859・名は authzdesk-test-* など）。
+    // 手元の試し・測り・CI の使い捨ての container は、この名を使わない（口 18850〜18859・名は authzdesk-test-*・authzdesk-bench-*・
+    // smoke-authzdesk* など）。
     "authzdesk": {
       "guard": "tpm",
       "match": [
@@ -52,6 +56,23 @@
         "-v authzdesk-data*",
         "container v delete authzdesk-data*",
         "container v rm authzdesk-data*",
+        "--name authzdesk-openfga.box",
+        "container start authzdesk-openfga.box",
+        "container stop authzdesk-openfga.box",
+        "container kill authzdesk-openfga.box",
+        "container delete authzdesk-openfga.box",
+        "container rm authzdesk-openfga.box",
+        "--name authzdesk-pg.box",
+        "container start authzdesk-pg.box",
+        "container stop authzdesk-pg.box",
+        "container kill authzdesk-pg.box",
+        "container delete authzdesk-pg.box",
+        "container rm authzdesk-pg.box",
+        "container volume delete authzdesk-pg-data*",
+        "container volume rm authzdesk-pg-data*",
+        "-v authzdesk-pg-data*",
+        "container v delete authzdesk-pg-data*",
+        "container v rm authzdesk-pg-data*",
       ],
     },
   },
