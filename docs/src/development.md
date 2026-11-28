@@ -32,6 +32,7 @@ mdbook build docs                                                  # この本�
 | `crates/server/` | server（package `authzdesk-server`・lib `authzdesk`・binary `authzdesk-server`）。`src/config.rs` 設定・`src/guard.rs` 入口の守り・`src/errors.rs` 断る答えの形・`src/lib.rs` 道（`/`・`/healthz`） |
 | `crates/cli/` | 登録の命令（package `authzdesk-cli`・binary `authzdesk`。今は `--version` だけ） |
 | `crates/authzdesk-sdk/` | 定義（`model/`）から smithy-rs が作った server の骨（手で直さない。`ci/gen.sh` で作り直す。既定の cargo の命令からは外してある） |
+| `bench/` | 速さの測り（`ceiling.sh` OpenFGA の天井・`seed.py` その data）。本の「速さの測り」 |
 | `fga/` | 共通の model（`model.fga`）と、その assertion（`model.fga.yaml`） |
 | `model/` | API の定義（Smithy）と、作り方（`smithy-build.json`） |
 | `ci/` | 公開する字の見張り（`check-wording.sh`。見るのは README・CHANGELOG・本と、`crates/*/src`）と、release の tag と版の突き合わせ（`check-release-version.sh`）と、それぞれの試験 |

@@ -1,0 +1,53 @@
+# 速さの測り
+
+authzdesk は判定のたびに OpenFGA に訊き、答えを覚えない（R1）。だから、判定の速さの上限は OpenFGA で決まる。速さは 2 か所で測る:
+
+1. **OpenFGA の天井**（段 1c）: authzdesk を通さず、OpenFGA の check だけ。手順は `bench/ceiling.sh`。
+2. **authzdesk の通し**（段 6）: authzdesk の `/api/check` と、使い手から見た往復。手順は段 6 で足す。
+
+どちらも CI では測らない（共有の runner では数が揺れる）。測った数は、版ごとにこのページに足す。
+
+## 目当て
+
+**並び 50・1,000 件/秒・使い手から見た p99 20 ms 以下**（目当て ⑩。2026-11-29 に Product Manager が決めた。AUTHZ-2 の confirm-1）。
+
+初めの目当て（並び 200・1 万件/秒・p99 5 ms）は、段 1c で OpenFGA だけでも届かなかった（下の数）。そこで、R2（答えを覚える）は入れずに R1 のまま、目当てを下げた。最初の使い手（Web Capture の例外の画面）は、人の操作ごとに数件を訊くだけなので、この目当てで足りる。1 秒に数千件を訊く使い手が来たら、その時に測り直す。段 6 で、authzdesk を通した数をこの目当てで確かめる。
+
+## OpenFGA の天井を測る
+
+```sh
+bench/ceiling.sh <結果を置く folder>
+```
+
+- 使い捨ての container（名は `authzdesk-bench-*`・network `authzdesk-bench`）で、Postgres 17 と OpenFGA v1.10.2 を起こす。共有の環境（`authzdesk.box` など）には当てない。終わったら消す。
+- 組 100・区分 1,000・関係の組 9,300 を書く（`bench/seed.py`）。check の本文 2 万行で鍵を散らし、許すと許さないを混ぜる。一貫は authzdesk が使う `HIGHER_CONSISTENCY`。
+- 同じ network の Linux の container から、oha（版と digest を固める）で OpenFGA の check を直に投げる（host の中継を通さない）。並び 1・50・200 と、目当ての形（並び 50・1,000 件/秒を一定に）と、1,000・5,000・10,000 件/秒を一定に（並び 200）。1 回 20 秒。
+- container の `-c`・`-m` は環境変数で替えられる（既定は OpenFGA・Postgres・oha とも 4 CPU・1 GB）。結果の `summary.txt` の頭に、大きさと、使った image の digest と oha の版が出る。回ごとの行に、その回の始めと終わりの load average が出る。数は、そのとき同じ機械で動いていたほかの仕事に左右されるので、load average と一緒に読む。
+- 200 でない答えか、つなぎの誤り（時間切れ・切られた）が混ざった回は `INVALID` と出る（数えない）。関係の組を 9,300 みな書けなかった時・待ちが尽きた時は、測らずに止まる。
+- 前の回の残り（`authzdesk-bench-*` の container か network）が在ると、消さずに止まる。自分の残りなら、名を書いて消してから流し直す。
+- 要る物: Apple の container・`fga`（OpenFGA の CLI）・`python3`・`curl`・`gh`。口は seed に `127.0.0.1:18851` を使う（`HOST_PORT` で替えられる）。作業の folder は `/private/tmp/authzdesk-bench`。
+
+OpenFGA の形は、試した中で一番速かった物（問いごとの log を止め、DB の接続を 100 に。下の t1）にしてある。**段 5 で起こす OpenFGA も、この形にする**（段 6 の数を、この天井と比べるため。metrics を切るかは、見張りと照らして段 5 で決める）。
+
+## 測った数（段 1c・2026-11-29）
+
+10 CPU の機械で、ほかの仕事（dev の stack・browser など）も動いていた。load average は、手で控えた所だけを書いた（— は控えていない）。OpenFGA・Postgres・oha は、みな `-c 4 -m 1G`（t2 だけ OpenFGA を `-c 8 -m 2G`）。
+
+t1〜t5 は、`bench/ceiling.sh` を書く前に、同じ形（同じ image・data・本文・oha の旗）を手で打って取った。t6 は `bench/ceiling.sh` で取った。t1 の形（script の既定）は、段 6 の前の空いた時に、script で取り直して足す。
+
+| 回 | OpenFGA の形 | 並び 1 | 並び 50 | 並び 200 | 1 万件/秒を一定に | load average |
+|---|---|---|---|---|---|---|
+| base | 既定（問いごとに log） | 1,208/秒・p99 2.2 ms | 5,823/秒・p99 25 ms | 7,640/秒・p99 78 ms | 7,099/秒・p99 5.8 秒 | — |
+| t1 | log を warn・DB の接続 100 | 1,268/秒・p99 3.3 ms | 9,157/秒・p99 16 ms | 8,105/秒・p99 59 ms | 8,413/秒・p99 3.2 秒 | — |
+| t2 | t1 ＋ CPU 8・memory 2G | — | 5,223/秒・p99 25 ms | 8,045/秒・p99 63 ms | 6,680/秒・p99 6.6 秒 | 終わり 36 |
+| t3 | t1 を 2 台に配る | — | 5,809/秒・p99 24 ms | 3,873/秒・p99 135 ms | 7,198/秒・p99 5.6 秒 | 36 → 39 |
+| t4 | datastore を SQLite に | 1,449/秒・p99 1.8 ms | 1,638/秒・p99 249 ms | 1,827/秒・p99 382 ms | 1,991/秒・p99 15.9 秒 | 終わり 8 |
+| t5 | t1 をもう 1 度 | 1,046/秒・p99 3.8 ms | 9,483/秒・p99 15 ms | 8,648/秒・p99 55 ms | 7,151/秒・p99 5.7 秒 | 7 → 9 |
+| t6 | t1 を `bench/ceiling.sh` で（機械がひどく混んだ時。load average 48→94） | 420/秒・p99 6.9 ms | 3,334/秒・p99 49 ms | 2,671/秒・p99 185 ms | 2,348/秒・p99 15 秒 | 48 → 94 |
+
+t5 で一定の数を下げると、1,000 件/秒は p99 7.1 ms（p50 1.1 ms）、5,000 件/秒は p99 25 ms（p50 1.2 ms）。
+
+- OpenFGA が受けられるのは、1 秒に 9,500 件ほど。1 万件/秒を一定に投げると待ちが積もる。
+- 一番重いのは OpenFGA で、CPU 4 を使い切っていた（Postgres は 2.4 CPU ほど）。CPU を 8 にしても、2 台に配っても速くならなかった。この機械では、CPU を足してもほかの仕事と取り合いになる。
+- SQLite は、Postgres の 5 分の 1 ほどに遅い。
+- 機械が混むと、数は大きく落ちる。t6 は、ほかの仕事（別の課題の container が CPU 4 を使い切り、Rust の build も並んでいた）と重なり、1,000 件/秒でも p99 80 ms だった（t5 は 7.1 ms）。目当てを確かめる測り（段 6）は、機械が空いている時に、load average と一緒に取る。
