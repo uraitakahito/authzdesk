@@ -346,7 +346,8 @@ async fn 時間切れを過ぎた問い合わせは_unavailable_の形で返す(
 }
 
 #[tokio::test]
-async fn どの答えにも_nosniff_と_no_referrer_を付け_画面には_csp_を付ける() {
+async fn どの答えにも_nosniff_を付け_画面は_referrer_を同じ_origin_だけに_ほかは_no_referrer_で_画面には_csp_を付ける()
+ {
     let app = common::app().await;
     for (path, html) in [("/", true), ("/healthz", false), ("/no/such", false)] {
         let (_, headers, _) = send(&app, get(path)).await;
@@ -355,9 +356,10 @@ async fn どの答えにも_nosniff_と_no_referrer_を付け_画面には_csp_�
             "nosniff",
             "{path}"
         );
+        // 画面は same-origin（no-referrer だと、ブラウザは同じ origin への form の POST にも Origin: null を付ける）。
         assert_eq!(
             headers.get(header::REFERRER_POLICY).unwrap(),
-            "no-referrer",
+            if html { "same-origin" } else { "no-referrer" },
             "{path}"
         );
         let csp = headers

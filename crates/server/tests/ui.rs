@@ -33,6 +33,8 @@ const OTHER: &str = "webcapture/acme/other";
 const PAGES: &str = "pagetray/ai/pages";
 /// PM は管理者として許されるが、登録に無い区分。
 const NOPE: &str = "webcapture/acme/nope";
+/// 群の人が、群の一覧を引く頁の数の上限（20 頁）を越える組の区分（偽の IdP は 1 頁に 1 人）。
+const BIG: &str = "webcapture/big/x";
 /// PM が管理する、多くの区分の最後の 1 つ（入口の試験だけが登録する）。
 const BULK_LAST: &str = "webcapture/acme/bulk-119";
 
@@ -58,18 +60,44 @@ struct World {
 /// 使い手 webcapture（人だけ。組 acme の群 idp:acme）・pagetray（アクターも。組 ai の群 idp:roster）を登録し、
 /// PM を AREA・PAGES・NOPE・BULK_LAST の管理者として許す偽を付けた画面。
 async fn world() -> World {
-    let idp = idp::start(&[
+    world_with(Opts::default()).await
+}
+
+/// 画面の作りを替える所。
+struct Opts {
+    limits: Limits,
+    pool: &'static str,
+    /// server が IdP に行く頭（既定は偽の IdP）。
+    backchannel: Option<String>,
+}
+
+impl Default for Opts {
+    fn default() -> Self {
+        Self {
+            limits: Limits::default(),
+            pool: POOL,
+            backchannel: None,
+        }
+    }
+}
+
+async fn world_with(opts: Opts) -> World {
+    let big: Vec<(String, String)> = (0..21)
+        .map(|i| (format!("big-{i:02}"), format!("sub-big-{i:02}")))
+        .collect();
+    let mut groups: Vec<(&str, &str, &str)> = vec![
         ("acme", "pm", PM_SUB),
         ("acme", "alice", ALICE_SUB),
         ("acme", "bob", BOB_SUB),
         ("elsewhere", "carol", CAROL_SUB),
         ("roster", "pm", PM_SUB),
-    ])
-    .await;
+    ];
+    groups.extend(big.iter().map(|(u, s)| ("big", u.as_str(), s.as_str())));
+    let idp = idp::start(&groups).await;
     let db = Db::open(":memory:").await.unwrap();
     let pm = person(PM_SUB);
     let fake = Arc::new(Fake {
-        allowed_on: [AREA, PAGES, NOPE, BULK_LAST]
+        allowed_on: [AREA, PAGES, NOPE, BULK_LAST, BIG]
             .iter()
             .map(|a| (pm.clone(), (*a).to_owned()))
             .collect(),
@@ -88,22 +116,26 @@ async fn world() -> World {
         .add_tenant("pagetray/ai", "idp:roster")
         .await
         .unwrap();
-    for area in [AREA, OTHER, PAGES] {
+    registry
+        .add_tenant("webcapture/big", "idp:big")
+        .await
+        .unwrap();
+    for area in [AREA, OTHER, PAGES, BIG] {
         registry.add_area(area).await.unwrap();
     }
     // 登録が書いた tuple は数えない（試験は、画面からの書き込みだけを数える）。
     tuples.writes.store(0, Ordering::SeqCst);
     let settings = OidcSettings {
         issuer: ISSUER.to_owned(),
-        backchannel: idp.backchannel(),
+        backchannel: opts.backchannel.unwrap_or_else(|| idp.backchannel()),
         client_id: CLIENT_ID.to_owned(),
         public_url: PUBLIC_URL.to_owned(),
-        user_pool_id: POOL.to_owned(),
+        user_pool_id: opts.pool.to_owned(),
     };
     let ui = authzdesk::ui::Ui::new(settings, grants, tuples.clone()).unwrap();
     let service = authzdesk::Service {
         db: db.clone(),
-        checker: Checker::new(fake.clone(), Limits::default()),
+        checker: Checker::new(fake.clone(), opts.limits),
         ui: Some(ui),
     };
     World {
@@ -266,12 +298,17 @@ fn csrf_of(body: &str) -> String {
     rest[..rest.find('"').unwrap()].to_owned()
 }
 
-async fn sign_in(w: &World, sub: &str, username: &str) -> Signed {
+/// サインインして、session の cookie だけを返す（入口を開かない）。
+async fn sign_in_cookie(w: &World, sub: &str, username: &str) -> String {
     let login = begin(w).await;
     let (status, headers, body) = finish(w, &login, &idp::good_token(sub, username)).await;
     assert_eq!(status, StatusCode::SEE_OTHER, "{body}");
     assert_eq!(location(&headers), "/");
-    let cookie = cookie_value(&set_cookie(&headers).expect("session の cookie"));
+    cookie_value(&set_cookie(&headers).expect("session の cookie"))
+}
+
+async fn sign_in(w: &World, sub: &str, username: &str) -> Signed {
+    let cookie = sign_in_cookie(w, sub, username).await;
     let (status, _, body) = get(w, "/", Some(&cookie)).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     Signed {
@@ -409,7 +446,10 @@ async fn state_の違う_callback_と_cookie_の無い_callback_を断る() {
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
     assert!(set_cookie(&headers).is_none_or(|c| c.contains("Max-Age=0")));
-    // サインイン前の行は 1 度だけ使える（違う state で消える）。
+    // 違う state では、サインイン前の行を消さない（よその頁が連れてきても、本物の IdP の戻りは通る）。
+    let (status, _, body) = finish(&w, &login, &idp::good_token(PM_SUB, "pm")).await;
+    assert_eq!(status, StatusCode::SEE_OTHER, "{body}");
+    // 通った後は、もう使えない（1 度だけ）。
     let (status, _, _) = finish(&w, &login, &idp::good_token(PM_SUB, "pm")).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     // cookie の無い callback（よその頁が、自分の code で連れてきた形）。
@@ -424,8 +464,8 @@ async fn state_の違う_callback_と_cookie_の無い_callback_を断る() {
     )
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
-    // token の取り替えには行っていない。
-    assert_eq!(w.idp.state.token_requests.load(Ordering::SeqCst), 0);
+    // state の違う・cookie の無い戻りでは、token の取り替えに行っていない（行ったのは通った 1 度だけ）。
+    assert_eq!(w.idp.state.token_requests.load(Ordering::SeqCst), 1);
 }
 
 #[tokio::test]
@@ -501,6 +541,14 @@ async fn 受けられない_token_を断り_session_を作らない() {
             format!("{}.{}.{}", parts[0], forged[1], parts[2])
         }),
         ("token の形でない", "not-a-jwt".to_owned()),
+        (
+            "まだ効かない（nbf が 60 秒のずれより後）",
+            with(&|c| c["nbf"] = json!(idp::now() + 120)),
+        ),
+        (
+            "出した時刻が先（iat が 60 秒のずれより後）",
+            with(&|c| c["iat"] = json!(idp::now() + 120)),
+        ),
     ];
     for (why, token) in cases {
         let login = begin(&w).await;
@@ -517,6 +565,17 @@ async fn 受けられない_token_を断り_session_を作らない() {
     // 時計のずれは 60 秒まで許す。
     let login = begin(&w).await;
     let (status, _, body) = finish(&w, &login, &with(&|c| c["exp"] = json!(idp::now() - 30))).await;
+    assert_eq!(status, StatusCode::SEE_OTHER, "{body}");
+    let login = begin(&w).await;
+    let (status, _, body) = finish(
+        &w,
+        &login,
+        &with(&|c| {
+            c["nbf"] = json!(idp::now() + 30);
+            c["iat"] = json!(idp::now() + 30);
+        }),
+    )
+    .await;
     assert_eq!(status, StatusCode::SEE_OTHER, "{body}");
 }
 
@@ -1147,4 +1206,199 @@ async fn 画面の_css_は_authzdesk_が配る() {
     );
     assert_eq!(body, authzdesk::ui::APP_CSS);
     assert!(body.contains("body"), "{body}");
+}
+
+// --- review-15 ---
+
+#[tokio::test]
+async fn 画面の頁は_referrer_policy_が_same_origin_で_json_は_no_referrer() {
+    let w = world().await;
+    let s = sign_in(&w, PM_SUB, "pm").await;
+    // no-referrer の頁から送る form には、ブラウザが Origin: null を付け、書く道がみな 403 になる。
+    for path in ["/".to_owned(), area_path(AREA)] {
+        let (status, headers, body) = get(&w, &path, Some(&s.cookie)).await;
+        assert_eq!(status, StatusCode::OK, "{path}: {body}");
+        assert_eq!(
+            headers.get(header::REFERRER_POLICY).unwrap(),
+            "same-origin",
+            "{path}"
+        );
+    }
+    // 誤りの画面（HTML）も同じ。
+    let (status, headers, _) = get(&w, &area_path(OTHER), Some(&s.cookie)).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(headers.get(header::REFERRER_POLICY).unwrap(), "same-origin");
+    // JSON の答え（判定の API・守りの誤り）は no-referrer のまま。
+    let check = Request::post("/api/check")
+        .header(header::HOST, HOST)
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from("{}"))
+        .unwrap();
+    let (_, headers, _) = send(&w.router, check).await;
+    assert_eq!(headers.get(header::REFERRER_POLICY).unwrap(), "no-referrer");
+    let (_, headers, _) = get(&w, "/healthz", None).await;
+    assert_eq!(headers.get(header::REFERRER_POLICY).unwrap(), "no-referrer");
+    // Origin: null の書く要求は、これまでどおり断る（Origin の照らしは捨てない）。
+    let (status, _, _) = send(
+        &w.router,
+        form(
+            "/grant",
+            Some(&s.cookie),
+            Some("null"),
+            Some("same-origin"),
+            &[
+                ("area", AREA),
+                ("relation", "viewer"),
+                ("subject", &person(ALICE_SUB)),
+                ("csrf", &s.csrf),
+            ],
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn 入口は_受け入れの枠が足りなければ_混んでいると出す() {
+    let w = world_with(Opts {
+        limits: Limits {
+            max_inflight: 10,
+            ..Limits::default()
+        },
+        ..Opts::default()
+    })
+    .await;
+    let registry = Registry::new(
+        w.db.clone(),
+        w.tuples.clone(),
+        Grants::new(w.db.clone(), Arc::new(Fake::default()), w.tuples.clone()),
+    );
+    for i in 0..20 {
+        registry
+            .add_area(&format!("webcapture/acme/many-{i:02}"))
+            .await
+            .unwrap();
+    }
+    let cookie = sign_in_cookie(&w, PM_SUB, "pm").await;
+    let (status, _, body) = get(&w, "/", Some(&cookie)).await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
+    assert!(body.contains("混んでいる"), "{body}");
+    assert!(!body.contains("届かない"), "{body}");
+}
+
+#[tokio::test]
+async fn 同じ名の_cookie_が_2_つ来たら_どれも使わない() {
+    let w = world().await;
+    let s = sign_in(&w, PM_SUB, "pm").await;
+    let other = sign_in(&w, ALICE_SUB, "alice").await;
+    for cookies in [
+        format!(
+            "authzdesk_session={}; authzdesk_session={}",
+            s.cookie,
+            "A".repeat(43)
+        ),
+        format!(
+            "authzdesk_session={}; authzdesk_session={}",
+            other.cookie, s.cookie
+        ),
+    ] {
+        let request = Request::get("/")
+            .header(header::HOST, HOST)
+            .header(header::COOKIE, cookies.clone())
+            .body(Body::empty())
+            .unwrap();
+        let (status, _, body) = send(&w.router, request).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert!(signed_out(&body), "{cookies}: {body}");
+    }
+    // 1 つなら使う。
+    let (_, _, body) = get(&w, "/", Some(&s.cookie)).await;
+    assert!(!signed_out(&body), "{body}");
+}
+
+#[tokio::test]
+async fn 群の人が頁の上限を越えたら_打ち切らずに誤りにする() {
+    let w = world().await;
+    let s = sign_in(&w, PM_SUB, "pm").await;
+    let (status, _, body) = get(&w, &area_path(BIG), Some(&s.cookie)).await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
+    assert!(body.contains("群の人が多すぎる"), "{body}");
+    // 付ける時も「群に居ない」に化けない。
+    let (status, _, body) = post(
+        &w,
+        "/grant",
+        &s.cookie,
+        &[
+            ("area", BIG),
+            ("relation", "viewer"),
+            ("subject", "user:idp/sub-big-20"),
+            ("csrf", &s.csrf),
+        ],
+    )
+    .await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
+    assert!(!body.contains("群に居ない人は付けられない"), "{body}");
+    assert_eq!(w.tuples.writes.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn プールが在るかを_初めに_1_度だけ見る() {
+    let w = world().await;
+    let s = sign_in(&w, PM_SUB, "pm").await;
+    for _ in 0..2 {
+        let (status, _, body) = get(&w, &area_path(AREA), Some(&s.cookie)).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+    }
+    assert_eq!(w.idp.state.describe_calls.load(Ordering::SeqCst), 1);
+    let asked = w.idp.state.list_requests.lock().unwrap().clone();
+    let (h, b) = &asked[0];
+    assert_eq!(
+        h.get("x-amz-target").unwrap(),
+        "AWSCognitoIdentityProviderService.DescribeUserPool"
+    );
+    assert_eq!(h.get("authorization").unwrap(), idp::FAKE_SIGV4);
+    assert_eq!(b["UserPoolId"], POOL);
+}
+
+#[tokio::test]
+async fn プールの_id_を誤ると_群に人が居ないに化けず_誤りにする() {
+    let w = world_with(Opts {
+        pool: "us-east-1_wrong",
+        ..Opts::default()
+    })
+    .await;
+    let s = sign_in(&w, PM_SUB, "pm").await;
+    let (status, _, body) = get(&w, &area_path(AREA), Some(&s.cookie)).await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
+    assert!(body.contains("プールが無い"), "{body}");
+    // 細かい訳（プールの id）は頁に出さず、記録に残す。
+    assert!(!body.contains("us-east-1_wrong"), "{body}");
+}
+
+#[tokio::test]
+async fn idp_が_describe_user_pool_を持たなければ_確かめを飛ばして群を引く() {
+    let w = world().await;
+    w.idp
+        .state
+        .describe_unsupported
+        .store(true, Ordering::SeqCst);
+    let s = sign_in(&w, PM_SUB, "pm").await;
+    let (status, _, body) = get(&w, &area_path(AREA), Some(&s.cookie)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(body.contains("bob"), "{body}");
+}
+
+#[tokio::test]
+async fn idp_に届かない時の頁は_届かないとだけ出し_細かい訳は出さない() {
+    let w = world_with(Opts {
+        backchannel: Some("http://127.0.0.1:9/pool".to_owned()),
+        ..Opts::default()
+    })
+    .await;
+    let (status, _, body) = get(&w, "/auth/login", None).await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
+    assert!(body.contains("IdP に届かない"), "{body}");
+    for detail in ["127.0.0.1:9", "discovery", "openid-configuration"] {
+        assert!(!body.contains(detail), "{detail}: {body}");
+    }
 }

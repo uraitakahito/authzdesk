@@ -406,3 +406,51 @@ pub fn random_token() -> String {
     rand::fill(&mut bytes);
     encode(&bytes)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn oidc(issuer: &str, backchannel: &str) -> Oidc {
+        Oidc::new(
+            OidcSettings {
+                issuer: issuer.to_owned(),
+                backchannel: backchannel.to_owned(),
+                client_id: "client".to_owned(),
+                public_url: "http://127.0.0.1:8805".to_owned(),
+                user_pool_id: "pool".to_owned(),
+            },
+            reqwest::Client::new(),
+        )
+    }
+
+    #[test]
+    fn 読み替えるのは_issuer_と同じ_origin_の道だけ() {
+        let o = oidc("http://127.0.0.1:4566/pool", "http://floci:4566/pool");
+        // issuer の頭で始まる道は、issuer の所を backchannel に替える。
+        assert_eq!(
+            o.backchannel_url("http://127.0.0.1:4566/pool/oauth2/token"),
+            "http://floci:4566/pool/oauth2/token"
+        );
+        // issuer と同じ origin の、ほかの path の道は、origin だけを替える。
+        assert_eq!(
+            o.backchannel_url("http://127.0.0.1:4566/oauth2/token"),
+            "http://floci:4566/oauth2/token"
+        );
+        // 別の origin の道（本物の Cognito の token の道など）は替えない。
+        for other in [
+            "https://acme.auth.us-east-1.amazoncognito.com/oauth2/token",
+            "http://127.0.0.1:4567/pool/oauth2/token",
+            "https://127.0.0.1:4566/pool/oauth2/token",
+        ] {
+            assert_eq!(o.backchannel_url(other), other);
+        }
+        // backchannel が既定（issuer と同じ）なら、別の origin の道を issuer の origin に替えない。
+        let same = oidc(
+            "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_x",
+            "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_x",
+        );
+        let token = "https://acme.auth.us-east-1.amazoncognito.com/oauth2/token";
+        assert_eq!(same.backchannel_url(token), token);
+    }
+}

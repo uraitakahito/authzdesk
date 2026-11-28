@@ -150,6 +150,12 @@ pub struct IdpState {
     pub token_requests: AtomicUsize,
     /// 受けた ListUsersInGroup の header と本文。
     pub list_requests: Mutex<Vec<(HeaderMap, Value)>>,
+    /// DescribeUserPool を受けた回数。
+    pub describe_calls: AtomicUsize,
+    /// DescribeUserPool に UnsupportedOperation を返す（その操作を持たない IdP の形）。
+    pub describe_unsupported: std::sync::atomic::AtomicBool,
+    /// code の名の数え上げ。
+    next_code: AtomicUsize,
 }
 
 /// 立てた偽の IdP。
@@ -167,7 +173,11 @@ impl FakeIdp {
 
     /// 認可の道を通った後の形にする: code を出し、取り替えで返す token を結ぶ。
     pub fn issue(&self, challenge: &str, access_token: &str) -> String {
-        let code = format!("code-{}", self.state.codes.lock().unwrap().len());
+        // 名は数え上げで付ける（取り替えて消した code と同じ名を出さない）。
+        let code = format!(
+            "code-{}",
+            self.state.next_code.fetch_add(1, Ordering::SeqCst)
+        );
         self.state.codes.lock().unwrap().insert(
             code.clone(),
             Issued {
@@ -322,13 +332,28 @@ async fn cognito(
         .lock()
         .unwrap()
         .push((headers.clone(), request.clone()));
-    if header("x-amz-target") != "AWSCognitoIdentityProviderService.ListUsersInGroup" {
-        return fault("UnsupportedOperation");
-    }
     if header("content-type") != "application/x-amz-json-1.1"
         || header("authorization") != FAKE_SIGV4
     {
         return fault("InvalidSignatureException");
+    }
+    match header("x-amz-target").as_str() {
+        "AWSCognitoIdentityProviderService.ListUsersInGroup" => {}
+        "AWSCognitoIdentityProviderService.DescribeUserPool" => {
+            state.describe_calls.fetch_add(1, Ordering::SeqCst);
+            if state.describe_unsupported.load(Ordering::SeqCst) {
+                return fault("UnsupportedOperation");
+            }
+            if request["UserPoolId"] != POOL {
+                return fault("ResourceNotFoundException");
+            }
+            return (
+                [("content-type", "application/x-amz-json-1.1")],
+                json!({"UserPool": {"Id": POOL, "Name": "test"}}).to_string(),
+            )
+                .into_response();
+        }
+        _ => return fault("UnsupportedOperation"),
     }
     if request["UserPoolId"] != POOL {
         return fault("ResourceNotFoundException");
