@@ -223,7 +223,7 @@ impl ::std::convert::From<::std::string::String>
     }
 }
 
-/// 区分の名: `&lt;使い手&gt;/&lt;組&gt;/&lt;区分&gt;`（例 `webcapture/acme/robots-exemptions`）。
+/// 区分の名: `&lt;使い手&gt;/&lt;組&gt;/&lt;区分&gt;`（例 `webcapture/acme/robots-exemptions`）。 上限は 251 字: OpenFGA の object は 256 字までで、頭に `area:` の 5 字が付くため（pattern の一番長い名も 63+1+123+1+63 = 251）。 組の名は `.` で始めない（`.`・`..` だけの名を断る）。
 ///
 /// This is a constrained type because its corresponding modeled Smithy shape has one or more
 /// [constraint traits]. Use [`AreaName::try_from`] to construct values of this type.
@@ -257,7 +257,7 @@ impl AreaName {
     ) -> ::std::result::Result<(), crate::model::area_name_internal::ConstraintViolation> {
         let length = string.chars().count();
 
-        if (5..=256).contains(&length) {
+        if (5..=251).contains(&length) {
             Ok(())
         } else {
             Err(crate::model::area_name_internal::ConstraintViolation::Length(length))
@@ -283,7 +283,7 @@ impl AreaName {
     /// This can fail if the specified regex is not supported by the `::regex` crate.
     pub fn compile_regex() -> &'static ::regex::Regex {
         static REGEX: std::sync::LazyLock<::regex::Regex> = std::sync::LazyLock::new(|| {
-            ::regex::Regex::new(r#"^[a-z0-9][a-z0-9-]{0,62}/[A-Za-z0-9._-]{1,128}/[a-z0-9][a-z0-9-]{0,62}$"#).expect(r#"The regular expression ^[a-z0-9][a-z0-9-]{0,62}/[A-Za-z0-9._-]{1,128}/[a-z0-9][a-z0-9-]{0,62}$ is not supported by the `regex` crate; feel free to file an issue under https://github.com/smithy-lang/smithy-rs/issues for support"#)
+            ::regex::Regex::new(r#"^[a-z0-9][a-z0-9-]{0,62}/[A-Za-z0-9-][A-Za-z0-9._-]{0,122}/[a-z0-9][a-z0-9-]{0,62}$"#).expect(r#"The regular expression ^[a-z0-9][a-z0-9-]{0,62}/[A-Za-z0-9-][A-Za-z0-9._-]{0,122}/[a-z0-9][a-z0-9-]{0,62}$ is not supported by the `regex` crate; feel free to file an issue under https://github.com/smithy-lang/smithy-rs/issues for support"#)
         });
 
         &REGEX
@@ -422,7 +422,7 @@ pub struct CheckBatchItem {
     pub subject: ::std::string::String,
     /// 訊いてよい関係（区分の計算した関係だけ。viewer・editor などの元の関係は訊けない）。
     pub relation: crate::model::Relation,
-    /// 区分の名: `&lt;使い手&gt;/&lt;組&gt;/&lt;区分&gt;`（例 `webcapture/acme/robots-exemptions`）。
+    /// 区分の名: `&lt;使い手&gt;/&lt;組&gt;/&lt;区分&gt;`（例 `webcapture/acme/robots-exemptions`）。 上限は 251 字: OpenFGA の object は 256 字までで、頭に `area:` の 5 字が付くため（pattern の一番長い名も 63+1+123+1+63 = 251）。 組の名は `.` で始めない（`.`・`..` だけの名を断る）。
     pub area: ::std::string::String,
 }
 impl CheckBatchItem {
@@ -437,7 +437,7 @@ impl CheckBatchItem {
     pub fn relation(&self) -> &crate::model::Relation {
         &self.relation
     }
-    /// 区分の名: `&lt;使い手&gt;/&lt;組&gt;/&lt;区分&gt;`（例 `webcapture/acme/robots-exemptions`）。
+    /// 区分の名: `&lt;使い手&gt;/&lt;組&gt;/&lt;区分&gt;`（例 `webcapture/acme/robots-exemptions`）。 上限は 251 字: OpenFGA の object は 256 字までで、頭に `area:` の 5 字が付くため（pattern の一番長い名も 63+1+123+1+63 = 251）。 組の名は `.` で始めない（`.`・`..` だけの名を断る）。
     pub fn area(&self) -> &str {
         use std::ops::Deref;
         self.area.deref()
@@ -584,12 +584,12 @@ pub(crate) mod area_name_internal {
         fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
             let message = match self {
                 Self::Length(length) => {
-                    format!("Value with length {} provided for 'ai.authzdesk#AreaName' failed to satisfy constraint: Member must have length between 5 and 256, inclusive", length)
+                    format!("Value with length {} provided for 'ai.authzdesk#AreaName' failed to satisfy constraint: Member must have length between 5 and 251, inclusive", length)
                 }
                 Self::Pattern(_) => {
                     format!(
                         r#"Value provided for `ai.authzdesk#AreaName` failed to satisfy the constraint: Member must match the regular expression pattern: {}"#,
-                        r#"^[a-z0-9][a-z0-9-]{0,62}/[A-Za-z0-9._-]{1,128}/[a-z0-9][a-z0-9-]{0,62}$"#
+                        r#"^[a-z0-9][a-z0-9-]{0,62}/[A-Za-z0-9-][A-Za-z0-9._-]{0,122}/[a-z0-9][a-z0-9-]{0,62}$"#
                     )
                 }
             };
@@ -605,13 +605,13 @@ pub(crate) mod area_name_internal {
         ) -> crate::model::ValidationExceptionField {
             match self {
                             Self::Length(length) => crate::model::ValidationExceptionField {
-                            message: format!("Value with length {} at '{}' failed to satisfy constraint: Member must have length between 5 and 256, inclusive", length, &path),
+                            message: format!("Value with length {} at '{}' failed to satisfy constraint: Member must have length between 5 and 251, inclusive", length, &path),
                             path,
                         },
 
     #[allow(unused_variables)]
     Self::Pattern(_) => crate::model::ValidationExceptionField {
-                            message: format!("Value at '{}' failed to satisfy constraint: Member must satisfy regular expression pattern: {}", &path, r#"^[a-z0-9][a-z0-9-]{0,62}/[A-Za-z0-9._-]{1,128}/[a-z0-9][a-z0-9-]{0,62}$"#),
+                            message: format!("Value at '{}' failed to satisfy constraint: Member must satisfy regular expression pattern: {}", &path, r#"^[a-z0-9][a-z0-9-]{0,62}/[A-Za-z0-9-][A-Za-z0-9._-]{0,122}/[a-z0-9][a-z0-9-]{0,62}$"#),
                             path
                         },
                         }
@@ -837,7 +837,7 @@ pub(crate) mod check_batch_item_internal {
             self.relation = Some(input.into());
             self
         }
-        /// 区分の名: `&lt;使い手&gt;/&lt;組&gt;/&lt;区分&gt;`（例 `webcapture/acme/robots-exemptions`）。
+        /// 区分の名: `&lt;使い手&gt;/&lt;組&gt;/&lt;区分&gt;`（例 `webcapture/acme/robots-exemptions`）。 上限は 251 字: OpenFGA の object は 256 字までで、頭に `area:` の 5 字が付くため（pattern の一番長い名も 63+1+123+1+63 = 251）。 組の名は `.` で始めない（`.`・`..` だけの名を断る）。
         pub(crate) fn set_area(
             mut self,
             input: impl ::std::convert::Into<
@@ -952,7 +952,7 @@ pub mod check_batch_item {
             self.relation = Some(input);
             self
         }
-        /// 区分の名: `&lt;使い手&gt;/&lt;組&gt;/&lt;区分&gt;`（例 `webcapture/acme/robots-exemptions`）。
+        /// 区分の名: `&lt;使い手&gt;/&lt;組&gt;/&lt;区分&gt;`（例 `webcapture/acme/robots-exemptions`）。 上限は 251 字: OpenFGA の object は 256 字までで、頭に `area:` の 5 字が付くため（pattern の一番長い名も 63+1+123+1+63 = 251）。 組の名は `.` で始めない（`.`・`..` だけの名を断る）。
         pub fn area(mut self, input: ::std::string::String) -> Self {
             self.area = Some(input);
             self

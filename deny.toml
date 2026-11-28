@@ -10,7 +10,9 @@ allow = ["MIT", "Apache-2.0", "Unicode-3.0", "BSD-3-Clause"]
 # 許す一覧の外の license を、名指した crate 1 つだけに許す。訳も一緒に書く。
 # minicbor（BlueOak-1.0.0）: 定義から作った骨（crates/authzdesk-sdk）の server の実行の crate aws-smithy-http-server が、
 # 外せない依存の aws-smithy-cbor を通して持つ。BlueOak-1.0.0 は MIT と同じく使う・変える・配るを許し、許しの文を残すことを
-# 求める（copyleft は無い）。Product Manager の決め（AI-36 の confirm-3。2026-11-24。castlist・pagetray の deny.toml と同じ例外）。
+# 求める（copyleft は無い）。Product Manager の決め（AI-36 の confirm-3。2026-11-24）は castlist・pagetray に向けた物で、
+# 依存の道（aws-smithy-http-server → aws-smithy-cbor → minicbor）と license の見立てが同じなので、同じ訳で authzdesk にも写した
+# （AUTHZ-2 段 1b。写したことは TPM 担当に知らせた）。image に入れる段 5 で、許しの文を image の中に残すかも見る。
 # ほかの crate がこの license で入れば、また止まる。
 [[licenses.exceptions]]
 crate = "minicbor"

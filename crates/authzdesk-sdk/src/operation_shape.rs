@@ -38,7 +38,7 @@ impl ::aws_smithy_http_server::instrumentation::sensitivity::Sensitivity for Get
     }
 }
 
-/// 主体が区分にその関係を持つかを訊く。資格（使い手の鍵）の使い手の区分だけを訊ける（よその使い手の区分は 403）。 毎回 OpenFGA に強い一貫で訊く。OpenFGA が答えない・混んでいる時は 503（`code` で分ける）で、許す・許さないとは分ける。
+/// 主体が区分にその関係を持つかを訊く。資格（使い手の鍵）の使い手の区分だけを訊ける（よその使い手の区分は 403）。 よその使い手の区分かは、区分の名の頭（`&lt;使い手&gt;/`）と資格の使い手で決める（OpenFGA に余計に訊かない。 登録の命令が「組の名の頭 = その使い手」を必ず守る。`tenant#app` の tuple は記録と一覧のために残す）。 毎回 OpenFGA に強い一貫で訊く。OpenFGA が答えない・混んでいる時は 503（`code` で分ける）で、許す・許さないとは分ける。
 pub struct Check;
 
 impl ::aws_smithy_http_server::operation::OperationShape for Check {
@@ -76,7 +76,7 @@ impl ::aws_smithy_http_server::instrumentation::sensitivity::Sensitivity for Che
     }
 }
 
-/// いくつもの問いを 1 度に訊く（50 件まで）。答えは問いと同じ順。項目ごとの誤り（よその使い手の区分・OpenFGA が答えない）は、 その項目の `error` で返し、ほかの項目は答える。
+/// いくつもの問いを 1 度に訊く（50 件まで）。答えは問いと同じ順。 受けるかは一括ごとに決める: 混んでいて受けられなければ、一括の全体を 503（`errors.overloaded`）で返す。 受けた後の項目ごとの誤り（よその使い手の区分・OpenFGA が答えない）は、その項目の `error` で返し、ほかの項目は答える。
 pub struct CheckBatch;
 
 impl ::aws_smithy_http_server::operation::OperationShape for CheckBatch {

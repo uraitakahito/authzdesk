@@ -25,7 +25,7 @@ authzdesk は、どの使い手（Web Capture・pagetray など）も、1 つの
 
 - 組と区分の結び付き（`tenant` の `app`・`area` の `tenant`）は、登録の命令だけが書く。
 - 付け外しの API が書いてよいのは、区分の `viewer`・`editor` だけ（`manager` は登録の命令）。
-- `actor_role#member` を経る関係は、登録で「柵の使い手」と宣言した使い手の区分にだけ付けられる。人の区分には付けられない。castlist のアクターの役割は、誰でも名乗れるラベルなので、守りの境でなく柵として使う。
+- `actor_role#member` を経る関係は、登録で「柵の使い手」と宣言した使い手の組と区分にだけ付けられる。人の使い手の組の `manager` にも区分にも付けられない（組の `manager` に付くと、組の区分をみな管理できる）。castlist のアクターの役割は、誰でも名乗れるラベルなので、守りの境でなく柵として使う。
 
 model の試験は `fga/model.fga.yaml`（OpenFGA の server は要らない）。閲覧だけでは編集できない・組の管理者は区分を見る・編集する・管理できる・組 X の管理者は組 Y に何もできない・役割を付けていない区分では役割の member でも何もできない、などを見る。
 
@@ -39,8 +39,10 @@ API は Smithy で定義する（repo の `model/`）。castlist と同じく、
 | `Check` | `POST /api/check` | 主体（`subject`）が区分（`area`）に関係（`relation`）を持つか（`allowed`） |
 | `CheckBatch` | `POST /api/check-batch` | 問いを 50 件まで 1 度に。答えは問いと同じ順で、項目ごとに `allowed` か `error` |
 
-- 資格は `Authorization: Bearer <使い手の鍵>`。無い・違う時は 401。資格の使い手のでない区分を訊くと 403（一括では、その項目の `error`）。
+- 資格は `Authorization: Bearer <使い手の鍵>`。無い・違う時は 401。資格の使い手のでない区分を訊くと 403（一括では、その項目の `error`）。よその使い手の区分かは、区分の名の頭（`<使い手>/`）で決める（登録の命令が、組の名の頭をその使い手にそろえる）。
 - 判定のたびに OpenFGA に強い一貫で訊き、答えを覚えない。OpenFGA が答えない・混んでいる時は 503 で、`code` で分ける（`errors.unavailable`・`errors.overloaded`）。許さない（`allowed: false`）とは違い、判定できなかったことを言う。
-- 主体の形は `user:idp/<sub>` か `actor:<UUID>`、区分の名は `<使い手>/<組>/<区分>`。関係は `can_view`・`can_edit`・`can_manage` だけ（`viewer` などの元の関係は訊けない）。
+- 一括は、受けるかを一括ごとに決める: 混んでいれば全体を 503 `errors.overloaded`。受けた後に OpenFGA が答えない項目は、その項目の `error`。
+- 誤りの本文は `message`・`code`（字の鍵）・`values` の形。400（定義に合わない本文）だけは smithy の形（`message`・`fieldList`）で、`code` を持たない（castlist と同じ）。
+- 主体の形は `user:idp/<sub>` か `actor:<UUID>`、区分の名は `<使い手>/<組>/<区分>`（251 字まで。OpenFGA の object の上限 256 字から `area:` を引いた長さ。組の名は `.` で始めない）。関係は `can_view`・`can_edit`・`can_manage` だけ（`viewer` などの元の関係は訊けない）。
 
-判定の道を server に付けるのは段 2。今の server は `/healthz` だけを答える。
+判定の道を server に付けるのは段 2。今の server は `/healthz` と、画面がまだ無いことを書いた入口（`/`）だけを答える。

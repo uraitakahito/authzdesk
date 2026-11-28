@@ -25,7 +25,7 @@ pub struct CheckInput {
     pub subject: ::std::string::String,
     /// 訊いてよい関係（区分の計算した関係だけ。viewer・editor などの元の関係は訊けない）。
     pub relation: crate::model::Relation,
-    /// 区分の名: `&lt;使い手&gt;/&lt;組&gt;/&lt;区分&gt;`（例 `webcapture/acme/robots-exemptions`）。
+    /// 区分の名: `&lt;使い手&gt;/&lt;組&gt;/&lt;区分&gt;`（例 `webcapture/acme/robots-exemptions`）。 上限は 251 字: OpenFGA の object は 256 字までで、頭に `area:` の 5 字が付くため（pattern の一番長い名も 63+1+123+1+63 = 251）。 組の名は `.` で始めない（`.`・`..` だけの名を断る）。
     pub area: ::std::string::String,
 }
 impl CheckInput {
@@ -40,7 +40,7 @@ impl CheckInput {
     pub fn relation(&self) -> &crate::model::Relation {
         &self.relation
     }
-    /// 区分の名: `&lt;使い手&gt;/&lt;組&gt;/&lt;区分&gt;`（例 `webcapture/acme/robots-exemptions`）。
+    /// 区分の名: `&lt;使い手&gt;/&lt;組&gt;/&lt;区分&gt;`（例 `webcapture/acme/robots-exemptions`）。 上限は 251 字: OpenFGA の object は 256 字までで、頭に `area:` の 5 字が付くため（pattern の一番長い名も 63+1+123+1+63 = 251）。 組の名は `.` で始めない（`.`・`..` だけの名を断る）。
     pub fn area(&self) -> &str {
         use std::ops::Deref;
         self.area.deref()
@@ -249,7 +249,7 @@ pub(crate) mod check_input_internal {
             self.relation = Some(input.into());
             self
         }
-        /// 区分の名: `&lt;使い手&gt;/&lt;組&gt;/&lt;区分&gt;`（例 `webcapture/acme/robots-exemptions`）。
+        /// 区分の名: `&lt;使い手&gt;/&lt;組&gt;/&lt;区分&gt;`（例 `webcapture/acme/robots-exemptions`）。 上限は 251 字: OpenFGA の object は 256 字までで、頭に `area:` の 5 字が付くため（pattern の一番長い名も 63+1+123+1+63 = 251）。 組の名は `.` で始めない（`.`・`..` だけの名を断る）。
         pub(crate) fn set_area(
             mut self,
             input: impl ::std::convert::Into<
@@ -364,7 +364,7 @@ pub mod check_input {
             self.relation = Some(input);
             self
         }
-        /// 区分の名: `&lt;使い手&gt;/&lt;組&gt;/&lt;区分&gt;`（例 `webcapture/acme/robots-exemptions`）。
+        /// 区分の名: `&lt;使い手&gt;/&lt;組&gt;/&lt;区分&gt;`（例 `webcapture/acme/robots-exemptions`）。 上限は 251 字: OpenFGA の object は 256 字までで、頭に `area:` の 5 字が付くため（pattern の一番長い名も 63+1+123+1+63 = 251）。 組の名は `.` で始めない（`.`・`..` だけの名を断る）。
         pub fn area(mut self, input: ::std::string::String) -> Self {
             self.area = Some(input);
             self

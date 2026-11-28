@@ -3,3 +3,4 @@
 
 # 定義から作る時の作業の folder（ci/gen.sh）。
 /model/build
+/model/build.log

@@ -8,8 +8,8 @@ model
 # 書く者の決まり（model の型では書き分けられないので、authzdesk の書く口で守る。段 3）:
 # - 組と区分の結び付き（tenant の app・area の tenant）は、登録の命令だけが書く。
 # - 付け外しの API が書いてよいのは、区分の viewer・editor だけ（manager は登録の命令）。
-# - actor_role#member を経る関係は、登録で「柵の使い手」と宣言した使い手（roster の兄弟）の区分にだけ付けられる。
-#   人の区分（Web Capture など）には付けられない。
+# - actor_role#member を経る関係は、登録で「柵の使い手」と宣言した使い手（roster の兄弟）の組と区分にだけ付けられる。
+#   人の使い手（Web Capture など）の組の manager にも区分にも付けられない（組の manager に付くと、組の区分をみな管理できる）。
 
 # IdP の利用者（user:idp/<sub>）。
 type user
