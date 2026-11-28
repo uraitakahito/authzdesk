@@ -1,0 +1,14 @@
+# authzdesk の本（mdBook）。作るのは `mdbook build docs`（CI の docs.yml も同じ）。
+[book]
+title = "authzdesk"
+description = "道具が権限の判定を訊き、人が画面で付け外しする、権限管理のサービス"
+language = "ja"
+src = "src"
+
+[build]
+build-dir = "book"
+
+[output.html]
+git-repository-url = "https://github.com/uraitakahito/authzdesk"
+edit-url-template = "https://github.com/uraitakahito/authzdesk/edit/main/docs/{path}"
+site-url = "/authzdesk/"
