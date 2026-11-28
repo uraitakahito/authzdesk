@@ -7,7 +7,7 @@
 | 命令 | する事 |
 |---|---|
 | `authzdesk app add <使い手> --subjects people\|actors` | 使い手を足す。`people` は人だけ（Web Capture など）、`actors` は castlist のアクターの役割も付けられる（roster の兄弟の柵） |
-| `authzdesk tenant add <使い手>/<組> --groups idp:<群>[,…]` | 組を足す（OpenFGA に `tenant#app`）。群は、画面で人を選ぶ所（段 4） |
+| `authzdesk tenant add <使い手>/<組> --groups idp:<群>[,…]` | 組を足す（OpenFGA に `tenant#app`）。群は、画面で人を選ぶ所（「画面とサインイン」） |
 | `authzdesk area add <使い手>/<組>/<区分>` | 区分を足す（OpenFGA に `area#tenant`） |
 | `authzdesk manager add\|remove <使い手>/<組> <主体> --by <名>` | 組の管理者を付ける・外す（OpenFGA の `tenant#manager`）。`--by` は、記録に `cli:<名>` で残す（命令は container の中で動き、OS の利用者は誰がしたかを言わない） |
 | `authzdesk key issue <使い手>` | 使い手の資格の鍵を出す。字は 1 度だけ出る（置き場には hash だけ） |
@@ -24,7 +24,7 @@
 
 ## 付け外しと記録
 
-区分の閲覧（`viewer`）・編集（`editor`）を付け外すのは、組の管理者（段 4 の画面から）。決まりは、この順に見る:
+区分の閲覧（`viewer`）・編集（`editor`）を付け外すのは、組の管理者（画面から。「画面とサインイン」）。決まりは、この順に見る:
 
 1. する人が、書く相手の区分に `can_manage` を持つ（OpenFGA に強い一貫で訊く）。無ければ断る（区分が在るかも漏らさない）。
 2. 付け外せる関係は `viewer`・`editor` だけ（`manager`・`tenant`・`app` は登録の命令だけ）。
@@ -43,4 +43,4 @@
 - OpenFGA の読み書きは、1 回 10 秒まで待つ（越えれば 503 で返り、行は「未」のまま照らし直しが決める）。
 - 記録の行は消さない。同じ tuple の付け外しは 1 本ずつ（「未」の行が在る間に、server か命令が同じ tuple を付け外すと断る）。
 - **照らし直し**: server は、起きた時と `AUTHZDESK_RECONCILE_SECS`（既定 60 秒）ごとに、置いてから 30 秒たった「未」の行を、OpenFGA の tuple の在る無しで決める（書けていれば済み、書けていなければやめた）。書いている途中の行は決めない（30 秒は、読み書きの時間切れ 10 秒より十分長い）。もし照らしが先に決めた後に書き終えたら（書き込みが誤って終わった時も）、書いた側が読み直して、OpenFGA と合う方に直す（訳を `note` に残す）。読めない行（OpenFGA が問いの誤りを返す）が在っても、その行を「未」のまま残して後ろの行を決める（OpenFGA に届かない時は、その回を止めて次の回にする）。
-- 付け外しの HTTP の道と画面は、段 4（人のサインインの後ろ）で足す。
+- 付け外しの HTTP の道と画面は「画面とサインイン」（`POST /grant`・`POST /revoke`。人のサインインの後ろ）。
