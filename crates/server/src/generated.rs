@@ -1,6 +1,6 @@
-//! 生成した service（smithy-rs・http-1x）を、axum の Router の fallback に入れるための包み。
+//! 生成した service（smithy-rs・http-1x）を、axum の Router の道（`post_service`）に入れるための包み。
 //!
-//! - axum の `fallback_service` は `Sync` を求めるが、生成した service は `Send` だけなので、`Mutex` に入れて要求ごとに写しを取る。
+//! - axum の道の service は `Sync` を求めるが、生成した service は `Send` だけなので、`Mutex` に入れて要求ごとに写しを取る。
 //!   鍵は写しを取る間だけ握り、await の前に放す（要求どうしは待ち合わない）。
 //! - 生成した service は本文の誤りを `axum::Error` から変えられないので、本文を `Box<dyn Error>` の誤りの形に替える。
 use std::convert::Infallible;
@@ -18,7 +18,7 @@ use tower::util::BoxCloneService;
 type BoxError = Box<dyn std::error::Error + Send + Sync + 'static>;
 type GeneratedBody = http_body_util::combinators::UnsyncBoxBody<bytes::Bytes, BoxError>;
 
-/// 生成した service の包み。`Router::fallback_service` に渡す。
+/// 生成した service の包み。`post_service` に渡す。
 #[derive(Clone)]
 pub struct Generated(Arc<Mutex<BoxCloneService<Request, Response, Infallible>>>);
 

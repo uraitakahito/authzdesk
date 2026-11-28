@@ -8,9 +8,9 @@
 //! | `AUTHZDESK_OPENFGA_STORE_ID` | OpenFGA の store の id | 無い（要る） |
 //! | `AUTHZDESK_OPENFGA_MODEL_ID` | OpenFGA の model の id | 無い（要る） |
 //! | `AUTHZDESK_OPENFGA_TOKEN` | OpenFGA の鍵（preshared key。環境だけに置く） | 無い（付けない） |
-//! | `AUTHZDESK_MAX_INFLIGHT` | 受け入れの件数の上限 | 256 |
+//! | `AUTHZDESK_MAX_INFLIGHT` | 受け入れの件数の上限（50 以上） | 256 |
 //! | `AUTHZDESK_OPENFGA_CONCURRENCY` | OpenFGA に同時に訊く件数の上限（50 より大きく） | 100 |
-//! | `AUTHZDESK_DEADLINE_MS` | 要求ごとの締め切り（ms。使い手の時間切れより短く） | 1500 |
+//! | `AUTHZDESK_DEADLINE_MS` | 要求ごとの締め切り（ms。使い手の時間切れより短く。4000 まで） | 1500 |
 use std::time::Duration;
 
 use crate::check::Limits;
@@ -60,29 +60,44 @@ impl Settings {
     pub fn read(get: impl Fn(&str) -> Option<String>) -> Result<Self, String> {
         let get = |name: &str| get(name).filter(|v| !v.is_empty());
         let need = |name: &str| get(name).ok_or_else(|| format!("{name} が無い"));
-        let number = |name: &str, default: u32, min: u32| -> Result<u32, String> {
+        let number = |name: &str, default: u32, min: u32, max: u32| -> Result<u32, String> {
             match get(name) {
                 None => Ok(default),
                 Some(v) => v
                     .parse::<u32>()
                     .ok()
-                    .filter(|n| *n >= min)
-                    .ok_or_else(|| format!("{name} は {min} 以上の数（{v}）")),
+                    .filter(|n| (min..=max).contains(n))
+                    .ok_or_else(|| {
+                        if max == u32::MAX {
+                            format!("{name} は {min} 以上の数（{v}）")
+                        } else {
+                            format!("{name} は {min} 以上 {max} 以下の数（{v}）")
+                        }
+                    }),
             }
         };
         let defaults = Limits::default();
         let limits = Limits {
-            max_inflight: number("AUTHZDESK_MAX_INFLIGHT", defaults.max_inflight, 1)?,
+            // 一括の 50 件より小さいと、一括がいつも混んでいる扱いになる。
+            max_inflight: number(
+                "AUTHZDESK_MAX_INFLIGHT",
+                defaults.max_inflight,
+                50,
+                u32::MAX,
+            )?,
             // 一括の 50 件より小さいと、一括が枠を取れない。
             openfga_concurrency: number(
                 "AUTHZDESK_OPENFGA_CONCURRENCY",
                 defaults.openfga_concurrency,
                 50,
+                u32::MAX,
             )?,
             deadline: Duration::from_millis(u64::from(number(
                 "AUTHZDESK_DEADLINE_MS",
                 u32::try_from(defaults.deadline.as_millis()).unwrap_or(u32::MAX),
                 1,
+                // 守りの層の時間切れ（5 秒）より短く（越えると 503 の分けが効かない）。
+                4000,
             )?)),
         };
         Ok(Self {

@@ -74,6 +74,11 @@ impl std::fmt::Debug for Checker {
 }
 
 impl Checker {
+    /// 背圧と締め切りの設定。
+    pub fn limits(&self) -> Limits {
+        self.limits
+    }
+
     pub fn new(decider: Arc<dyn Decider>, limits: Limits) -> Self {
         Self {
             decider,
@@ -84,8 +89,15 @@ impl Checker {
     }
 
     /// 使い手 `app` の問いに答える。答えは問いと同じ順。
-    pub async fn decide(&self, app: &str, questions: &[Question]) -> Result<Vec<Outcome>, Refusal> {
-        let deadline = Instant::now() + self.limits.deadline;
+    /// 締め切り（[`Limits::deadline`]）は、要求を受けた所（資格の層）で決めて渡す（資格を引く待ちも含める）。
+    /// `batch` は一括の道から来た問いか（件数に依らず、OpenFGA の一括の道で訊く）。
+    pub async fn decide(
+        &self,
+        app: &str,
+        questions: &[Question],
+        deadline: Instant,
+        batch: bool,
+    ) -> Result<Vec<Outcome>, Refusal> {
         let count = u32::try_from(questions.len()).map_err(|_| Refusal::Overloaded)?;
         // 受け入れ: 待たない。
         let _admitted = self
@@ -98,11 +110,17 @@ impl Checker {
         let mine: Vec<usize> = (0..questions.len())
             .filter(|&i| authzdesk_core::area::app_of(&questions[i].area) == Some(app))
             .collect();
-        for q in questions {
-            if q.subject.starts_with("actor:") {
-                // castlist から役割を引いて渡すのは、柵の使い手を足す時（まだ支えていない）。誰が訊いているかを残す。
-                tracing::info!(app, area = %q.area, "actor の問い（役割はまだ渡さないので false になる）");
-            }
+        // castlist から役割を引いて渡すのは、柵の使い手を足す時（まだ支えていない）。誰が訊いているかを、要求ごとに 1 行残す。
+        let actors = mine
+            .iter()
+            .filter(|&&i| questions[i].subject.starts_with("actor:"))
+            .count();
+        if actors > 0 {
+            tracing::info!(
+                app,
+                actors,
+                "actor の問い（役割はまだ渡さないので false になる）"
+            );
         }
         let mut outcomes = vec![Outcome::ForeignArea; questions.len()];
         if mine.is_empty() {
@@ -118,14 +136,13 @@ impl Checker {
                 .map_err(|_| Refusal::Overloaded)?
                 .map_err(|_| Refusal::Unavailable)?;
 
-        let answers =
-            tokio::time::timeout_at(deadline, self.decider.decide(&asked, asked.len() > 1))
-                .await
-                .map_err(|_| Refusal::Unavailable)?
-                .map_err(|e| {
-                    tracing::warn!(code = %e.code, error = %e.message, "OpenFGA に届かない");
-                    Refusal::Unavailable
-                })?;
+        let answers = tokio::time::timeout_at(deadline, self.decider.decide(&asked, batch))
+            .await
+            .map_err(|_| Refusal::Unavailable)?
+            .map_err(|e| {
+                tracing::warn!(code = %e.code, error = %e.message, "OpenFGA に届かない");
+                Refusal::Unavailable
+            })?;
         if answers.len() != asked.len() {
             tracing::warn!(
                 want = asked.len(),

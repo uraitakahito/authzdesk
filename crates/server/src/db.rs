@@ -7,6 +7,9 @@ use std::str::FromStr;
 use sqlx::SqlitePool;
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions};
 
+/// 接続を待つ時間の上限。
+const ACQUIRE_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(500);
+
 /// 置き場。
 #[derive(Clone, Debug)]
 pub struct Db {
@@ -24,12 +27,19 @@ impl Db {
                 .create_if_missing(true)
                 .journal_mode(SqliteJournalMode::Wal)
         };
-        // memory の上の DB は接続ごとに別になるので、接続を 1 本にする。
-        let max = if path == ":memory:" { 1 } else { 8 };
-        let pool = SqlitePoolOptions::new()
-            .max_connections(max)
-            .connect_with(options)
-            .await?;
+        // 接続を待つのは短く（要求ごとの締め切りの内に収める。締め切りは資格の層がさらに掛ける）。
+        let pool = SqlitePoolOptions::new().acquire_timeout(ACQUIRE_TIMEOUT);
+        let pool = if path == ":memory:" {
+            // memory の上の DB は接続ごとに別で、接続を閉じると消える。接続を 1 本にし、閉じない（試験と手元の試しだけ）。
+            pool.max_connections(1)
+                .min_connections(1)
+                .idle_timeout(None)
+                .max_lifetime(None)
+        } else {
+            pool.max_connections(8)
+        }
+        .connect_with(options)
+        .await?;
         sqlx::migrate!("./migrations").run(&pool).await?;
         Ok(Self { pool })
     }

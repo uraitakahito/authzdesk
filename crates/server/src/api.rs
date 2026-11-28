@@ -17,6 +17,10 @@ use crate::errors::Text;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct App(pub String);
 
+/// 要求ごとの締め切り（[`crate::auth`] が、要求を受けた時に決めて付ける）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Deadline(pub tokio::time::Instant);
+
 fn values(text: &Text) -> Option<HashMap<String, i64>> {
     text.n()
         .map(|n| HashMap::from([("n".to_owned(), i64::try_from(n).unwrap_or(i64::MAX))]))
@@ -56,6 +60,7 @@ pub async fn check(
     checker: Checker,
     input: CheckInput,
     Extension(App(app)): Extension<App>,
+    Extension(Deadline(deadline)): Extension<Deadline>,
 ) -> Result<CheckOutput, CheckError> {
     let question = Question {
         subject: input.subject,
@@ -63,7 +68,7 @@ pub async fn check(
         area: input.area,
     };
     let outcome = checker
-        .decide(&app, std::slice::from_ref(&question))
+        .decide(&app, std::slice::from_ref(&question), deadline, false)
         .await
         .map_err(|r| CheckError::Unavailable(unavailable(r)))?;
     match outcome.first() {
@@ -87,6 +92,7 @@ pub async fn check_batch(
     checker: Checker,
     input: CheckBatchInput,
     Extension(App(app)): Extension<App>,
+    Extension(Deadline(deadline)): Extension<Deadline>,
 ) -> Result<CheckBatchOutput, CheckBatchError> {
     let questions: Vec<Question> = input
         .checks
@@ -98,7 +104,7 @@ pub async fn check_batch(
         })
         .collect();
     let outcomes = checker
-        .decide(&app, &questions)
+        .decide(&app, &questions, deadline, true)
         .await
         .map_err(|r| CheckBatchError::Unavailable(unavailable(r)))?;
     let results = outcomes

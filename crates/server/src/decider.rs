@@ -58,6 +58,11 @@ pub trait Decider: Send + Sync + 'static {
 
 type Client = OpenFgaServiceClient<InterceptedService<Channel, Bearer>>;
 
+/// OpenFGA につなぐ時間の上限。
+pub const CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+/// 起きる時に model を読む時間の上限。
+pub const START_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+
 /// OpenFGA の鍵を、要求ごとに `authorization: Bearer <鍵>` で付ける。鍵が無ければ付けない。
 #[derive(Clone)]
 pub struct Bearer(Option<tonic::metadata::MetadataValue<tonic::metadata::Ascii>>);
@@ -104,6 +109,8 @@ impl OpenFga {
     ) -> Result<Self, String> {
         let channel = Channel::from_shared(url.to_owned())
             .map_err(|e| format!("OpenFGA の URL が読めない: {e}"))?
+            // つなぐのに時間の上限を付ける（口が開いたまま答えない相手で、止まり続けないため）。
+            .connect_timeout(CONNECT_TIMEOUT)
             .connect_lazy();
         let bearer = match token {
             Some(token) => Some(
@@ -121,14 +128,23 @@ impl OpenFga {
     }
 
     /// 起きる時に、store と model が在るかを見る（無ければ起きない）。
+    /// 待つのは [`START_TIMEOUT`] まで（口が開いたまま答えない相手で、起きも止まりもしない形にしない）。
     pub async fn ensure_model(&self) -> Result<(), String> {
-        self.client
-            .clone()
-            .read_authorization_model(ReadAuthorizationModelRequest {
-                store_id: self.store_id.clone(),
-                id: self.model_id.clone(),
-            })
+        let mut client = self.client.clone();
+        let read = client.read_authorization_model(ReadAuthorizationModelRequest {
+            store_id: self.store_id.clone(),
+            id: self.model_id.clone(),
+        });
+        tokio::time::timeout(START_TIMEOUT, read)
             .await
+            .map_err(|_| {
+                format!(
+                    "OpenFGA の model を {} 秒の内に読めない（store {}・model {}。口が答えない）",
+                    START_TIMEOUT.as_secs(),
+                    self.store_id,
+                    self.model_id
+                )
+            })?
             .map(|_| ())
             .map_err(|e| {
                 format!(
@@ -206,11 +222,11 @@ impl Decider for OpenFga {
         questions: &'a [Question],
         batch: bool,
     ) -> BoxFuture<'a, Result<Vec<Answer>, Unreachable>> {
-        let _ = batch;
         Box::pin(async move {
             match questions {
                 [] => Ok(Vec::new()),
-                [one] => self.check(one).await,
+                // 1 件の check の道は、一括でない問いだけ（一括は件数に依らず一括の道で訊き、項目の誤りを項目に写す）。
+                [one] if !batch => self.check(one).await,
                 many => self.batch_check(many).await,
             }
         })

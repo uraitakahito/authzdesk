@@ -53,6 +53,7 @@ fn ja(key: &'static str) -> &'static str {
         "errors.foreignArea" => "この資格の使い手の区分でない",
         "errors.overloaded" => "混んでいる。少し待ってから送り直す",
         "errors.unavailable" => "判定の係（OpenFGA）に届かない。少し待ってから送り直す",
+        "errors.storeUnavailable" => "資格の表を読めない。少し待ってから送り直す",
         "errors.tooSlow.seconds" => "時間がかかりすぎた（{{n}} 秒）。少し待ってから送り直す",
         "errors.tooSlow.ms" => "時間がかかりすぎた（{{n}} ms）。少し待ってから送り直す",
         "errors.tooLarge" => "本文は {{n}} MiB まで",
