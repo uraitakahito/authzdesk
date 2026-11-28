@@ -62,10 +62,15 @@
 
 4. OpenFGA と照らす: 同じ container（同じ default の network）から、行の `subject`・`relation`・`object` の字のままで、tuple が在るかを読む（`tuples` が空でなければ在る）。
 
+   鍵は命令の字に書かない（shell の履歴と process の一覧に残る）。container の中で、header の file を作って `curl -H @<file>` で渡す（打つ時に字を見せない `read -rs` で受ける）。
+
    ```sh
-   curl -s -X POST -H 'Authorization: Bearer <OpenFGA の鍵>' -H 'Content-Type: application/json' \
+   read -rs FGA_KEY   # OpenFGA の鍵を打つ（字は出ない）
+   printf 'Authorization: Bearer %s\n' "$FGA_KEY" > /tmp/fga-auth && unset FGA_KEY && chmod 600 /tmp/fga-auth
+   curl -s -X POST -H @/tmp/fga-auth -H 'Content-Type: application/json' \
      --data '{"tuple_key":{"user":"<subject>","relation":"<relation>","object":"<object>"}}' \
      http://authzdesk-openfga.box:8080/stores/<store>/read
+   rm /tmp/fga-auth
    ```
 
    ここでも読めない（照らしと同じ誤りが出る）時は、今の model ではその tuple は判定に効かないので、`abandoned` にし、誤りの字を `note` に残す。
