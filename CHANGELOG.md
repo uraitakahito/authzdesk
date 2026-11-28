@@ -4,7 +4,7 @@
 
 ## 0.1.0
 
-まだ出していない。段ごとに足す。今入っている物:
+初めの版（2026-11-29）。image は `ghcr.io/uraitakahito/authzdesk:v0.1.0`（digest は release に在る）。呼ぶ先は OpenFGA v1.10.2（model は `fga/model.fga`）。動かし方は本の「動かす」。入っている物:
 
 - **サーバー**: binary `authzdesk-server`。待ち受ける所は環境変数 `AUTHZDESK_LISTEN`（既定は `0.0.0.0:8080`。ほかの設定は下の項と本の各ページ）。`GET /healthz`（生きているかと版と今の時刻の JSON）。止める合図（SIGTERM・SIGINT）で、走っている物を終えてから閉じる。
 - **守り**: castlist・pagetray・callboard と同じ（`Host` が `127.0.0.1`・`localhost` だけ・時間切れ 5 秒・本文 2 MiB・`nosniff`・`Referrer-Policy`（JSON は `no-referrer`、画面は同じ origin の form に `Origin` が付くように `same-origin`）・画面の応答に CSP）。書く要求の `Origin` は、authzdesk 自身の origin だけを通し、よその origin は 403（自分の画面から付け外しを書くため）。無い道は 404、道が受けない method は 405 で、どちらも断る答えと同じ JSON の形。
