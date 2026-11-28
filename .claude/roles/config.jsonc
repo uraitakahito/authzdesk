@@ -1,0 +1,54 @@
+// この repo（とその上の folder）で、roster で担当を起こしたときの設定。書いていない欄は既定のまま。
+{
+  // roster push が、push の前に流す確かめ（書き方は roster の docs-site の設定のページの「push の前の確かめ」）。
+  // CI（ci.yml の test と docs.yml）の中で手元で速く流せる物。試験と、依存の弱点・license の検査は CI に任せる。
+  "push": {
+    "checks": [
+      {
+        "name": "fmt",
+        "run": ["cargo", "fmt", "--all", "--check"],
+      },
+      {
+        "name": "clippy",
+        "run": ["cargo", "clippy", "--locked", "--all-targets", "--", "-D", "warnings"],
+      },
+      {
+        "name": "check-wording",
+        "run": ["ci/check-wording.sh"],
+      },
+      {
+        "name": "check-release-version",
+        "run": ["ci/test-check-release-version.sh"],
+      },
+      {
+        "name": "docs-build",
+        "run": ["mdbook", "build", "docs"],
+      },
+    ],
+  },
+  "infra": {
+    // 権限管理のサービス（authzdesk の container・127.0.0.1:8805）。止めると、使い手（Web Capture など）の判定が 503 になり、
+    // 付け外しの画面も出なくなる。付け外しの記録（SQLite）は volume authzdesk-data に在る。
+    // 起こす・止める・版を上げるのは、usagescope・callboard と同じ「TPM に相談」（guard: tpm。DevOps Engineer 担当だけが打てる）。
+    // 抱える OpenFGA とその Postgres の container は、段 5（配る）で名を決めて足す。
+    // この repo は roster の project の folder の外に在るので、roster がこの宣言を読むのは、project の folder の設定の
+    // folders に ../authzdesk を書いてから（書くまでは、この宣言は効かない）。
+    // 手元の試しと測りの使い捨ての container は、この名を使わない（口 18850〜18859・名は authzdesk-test-* など）。
+    "authzdesk": {
+      "guard": "tpm",
+      "match": [
+        "--name authzdesk.box",
+        "container start authzdesk.box",
+        "container stop authzdesk.box",
+        "container kill authzdesk.box",
+        "container delete authzdesk.box",
+        "container rm authzdesk.box",
+        "container volume delete authzdesk-data*",
+        "container volume rm authzdesk-data*",
+        "-v authzdesk-data*",
+        "container v delete authzdesk-data*",
+        "container v rm authzdesk-data*",
+      ],
+    },
+  },
+}

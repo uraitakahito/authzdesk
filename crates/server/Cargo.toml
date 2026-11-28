@@ -1,0 +1,43 @@
+# authzdesk の server。使い手が権限の判定を訊き、人が画面で付け外しする所（今は骨だけ: 入口の守りと /healthz）。
+# binary は authzdesk-server（src/main.rs）。
+# 判定・付け外し・記録の型は crates/core（authzdesk-core）、登録の命令は crates/cli（authzdesk）に置く。
+[package]
+name = "authzdesk-server"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+# 試験と binary は `authzdesk::…` で呼ぶ。
+name = "authzdesk"
+
+[[bin]]
+# server を起こす binary。
+name = "authzdesk-server"
+path = "src/main.rs"
+
+[dependencies]
+authzdesk-core = { path = "../core" }
+axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }
+# 守りの層が、本文を上限まで読む・HEAD の答えの本文の大きさを見る。
+http-body = "1"
+http-body-util = "0.1"
+# /healthz と、守りの層が断る答えの JSON。
+serde_json = "1"
+# /healthz の今の時刻（RFC 3339）。
+time = { version = "0.3", features = ["formatting"] }
+tokio = { version = "1.54", features = ["rt-multi-thread", "macros", "net", "signal", "time"] }
+tracing = { version = "0.1", default-features = false, features = ["std"] }
+# 時刻つきの記録（stdout）。
+tracing-subscriber = { version = "0.3", default-features = false, features = ["std", "fmt", "registry"] }
+
+[dev-dependencies]
+# 試験が、/healthz の時刻の字を読み戻す。
+time = { version = "0.3", features = ["parsing"] }
+tower = { version = "0.5", features = ["util"] }
+
+[lints.clippy]
+await_holding_lock = "deny"
+disallowed_methods = "deny"
