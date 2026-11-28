@@ -1,0 +1,269 @@
+//! 結合の試験: 本物の OpenFGA に当てる（CI の job openfga が起こし、`--ignored` で流す）。
+//!
+//! OpenFGA は check の cache を有効にして起こす（`OPENFGA_CHECK_QUERY_CACHE_ENABLED=true`・長い TTL）。
+//! 先に OpenFGA へ直に（cache を使う一貫で）check して覚えさせ、tuple を外し、直後の authzdesk の答えが false かを見る。
+//! authzdesk が `HIGHER_CONSISTENCY` を付けなければ、覚えた true が返って赤くなる。
+//!
+//! 環境変数: `AUTHZDESK_TEST_OPENFGA_URL`（gRPC の口）・`AUTHZDESK_TEST_OPENFGA_STORE_ID`・`AUTHZDESK_TEST_OPENFGA_MODEL_ID`
+//! （store と model は fga/model.fga から作った物）。手順は docs の「開発」。
+mod common;
+
+use std::sync::Arc;
+
+use authzdesk::check::{Checker, Limits};
+use authzdesk::db::Db;
+use authzdesk::decider::OpenFga;
+use axum::body::Body;
+use axum::http::{Request, StatusCode, header};
+use common::send;
+use openfga_client::client::{
+    CheckRequest, CheckRequestTupleKey, ConsistencyPreference, OpenFgaServiceClient, TupleKey,
+    TupleKeyWithoutCondition, WriteRequest, WriteRequestDeletes, WriteRequestWrites,
+};
+use openfga_client::tonic::transport::Channel;
+use serde_json::{Value, json};
+
+struct Env {
+    url: String,
+    store: String,
+    model: String,
+}
+
+fn env() -> Env {
+    let get = |name: &str| {
+        std::env::var(name).unwrap_or_else(|_| {
+            panic!("{name} が無い（本物の OpenFGA が要る試験。docs の「開発」）")
+        })
+    };
+    Env {
+        url: get("AUTHZDESK_TEST_OPENFGA_URL"),
+        store: get("AUTHZDESK_TEST_OPENFGA_STORE_ID"),
+        model: get("AUTHZDESK_TEST_OPENFGA_MODEL_ID"),
+    }
+}
+
+/// 試験ごとに名をずらす（同じ store を何度使っても、並べて流しても重ならない）。
+fn unique() -> String {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    format!(
+        "t{}-{}-{}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_millis(),
+        std::process::id(),
+        NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+    )
+}
+
+struct Fixture {
+    app: axum::Router,
+    key: String,
+    client: OpenFgaServiceClient<Channel>,
+    env: Env,
+}
+
+async fn fixture() -> Fixture {
+    let env = env();
+    let openfga = OpenFga::new(&env.url, &env.store, &env.model, None).unwrap();
+    openfga.ensure_model().await.unwrap();
+    let db = Db::open(":memory:").await.unwrap();
+    let key = authzdesk_core::credential::new_key();
+    db.add_credential("webcapture", &authzdesk_core::credential::key_hash(&key))
+        .await
+        .unwrap();
+    let service = authzdesk::Service {
+        db,
+        checker: Checker::new(Arc::new(openfga), Limits::default()),
+    };
+    let client = OpenFgaServiceClient::connect(env.url.clone())
+        .await
+        .unwrap();
+    Fixture {
+        app: authzdesk::app(service),
+        key,
+        client,
+        env,
+    }
+}
+
+impl Fixture {
+    fn tuple(user: &str, relation: &str, object: &str) -> TupleKey {
+        TupleKey {
+            user: user.to_owned(),
+            relation: relation.to_owned(),
+            object: object.to_owned(),
+            condition: None,
+        }
+    }
+
+    async fn write(&mut self, writes: Vec<TupleKey>, deletes: Vec<TupleKey>) {
+        self.client
+            .write(WriteRequest {
+                store_id: self.env.store.clone(),
+                authorization_model_id: self.env.model.clone(),
+                writes: (!writes.is_empty()).then_some(WriteRequestWrites {
+                    tuple_keys: writes,
+                    ..Default::default()
+                }),
+                deletes: (!deletes.is_empty()).then_some(WriteRequestDeletes {
+                    tuple_keys: deletes
+                        .into_iter()
+                        .map(|t| TupleKeyWithoutCondition {
+                            user: t.user,
+                            relation: t.relation,
+                            object: t.object,
+                        })
+                        .collect(),
+                    ..Default::default()
+                }),
+            })
+            .await
+            .unwrap();
+    }
+
+    /// 組と区分を作り、`user` を区分の viewer にする。区分の名を返す。
+    async fn area_with_viewer(&mut self, user: &str) -> String {
+        let id = unique();
+        let tenant = format!("tenant:webcapture/{id}");
+        let area = format!("webcapture/{id}/exemptions");
+        self.write(
+            vec![
+                Self::tuple("app:webcapture", "app", &tenant),
+                Self::tuple(&tenant, "tenant", &format!("area:{area}")),
+                Self::tuple(user, "viewer", &format!("area:{area}")),
+            ],
+            vec![],
+        )
+        .await;
+        area
+    }
+
+    /// OpenFGA に直に、cache を使う一貫（MINIMIZE_LATENCY）で訊く（cache に覚えさせる）。
+    async fn direct_cached(&mut self, user: &str, area: &str) -> bool {
+        self.client
+            .check(CheckRequest {
+                store_id: self.env.store.clone(),
+                authorization_model_id: self.env.model.clone(),
+                tuple_key: Some(CheckRequestTupleKey {
+                    user: user.to_owned(),
+                    relation: "can_view".to_owned(),
+                    object: format!("area:{area}"),
+                }),
+                consistency: ConsistencyPreference::MinimizeLatency as i32,
+                ..Default::default()
+            })
+            .await
+            .unwrap()
+            .into_inner()
+            .allowed
+    }
+
+    async fn post(&self, path: &str, body: Value) -> (StatusCode, Value) {
+        let request = Request::post(path)
+            .header(header::HOST, "127.0.0.1:8805")
+            .header(header::CONTENT_TYPE, "application/json")
+            .header(header::AUTHORIZATION, format!("Bearer {}", self.key))
+            .body(Body::from(body.to_string()))
+            .unwrap();
+        let (status, _, text) = send(&self.app, request).await;
+        (status, serde_json::from_str(&text).unwrap_or(Value::Null))
+    }
+}
+
+/// 外した権限が、cache を有効にした OpenFGA でも、次の要求から効くか（道は `/api/check` か `/api/check-batch`）。
+async fn revoked_takes_effect(batch: bool) {
+    let mut f = fixture().await;
+    let user = format!("user:idp/{}", unique());
+    let area = f.area_with_viewer(&user).await;
+    let request = || {
+        let q = json!({"subject": user, "relation": "can_view", "area": area});
+        if batch {
+            ("/api/check-batch", json!({"checks": [q.clone(), q]}))
+        } else {
+            ("/api/check", q)
+        }
+    };
+    let allowed = |json: &Value| -> bool {
+        if batch {
+            // 同じ問いを 2 度入れ、2 つとも同じ答えであることも見る。
+            let results = json["results"].as_array().unwrap();
+            assert_eq!(results.len(), 2, "{json}");
+            assert_eq!(results[0], results[1], "{json}");
+            results[0]["allowed"].as_bool().unwrap()
+        } else {
+            json["allowed"].as_bool().unwrap()
+        }
+    };
+
+    // 覚えさせる: 直に訊いて true。
+    assert!(f.direct_cached(&user, &area).await);
+    let (path, body) = request();
+    let (status, json) = f.post(path, body).await;
+    assert_eq!(status, StatusCode::OK, "{json}");
+    assert!(allowed(&json), "{json}");
+
+    // 外す。
+    f.write(
+        vec![],
+        vec![Fixture::tuple(&user, "viewer", &format!("area:{area}"))],
+    )
+    .await;
+    // 試験が意味を持つことを見る: cache を使う一貫では、まだ覚えた true が返る。
+    assert!(
+        f.direct_cached(&user, &area).await,
+        "OpenFGA の check の cache が効いていない（OPENFGA_CHECK_QUERY_CACHE_ENABLED=true で起こす）"
+    );
+    // authzdesk は HIGHER_CONSISTENCY で訊くので、直後でも false。
+    let (path, body) = request();
+    let (status, json) = f.post(path, body).await;
+    assert_eq!(status, StatusCode::OK, "{json}");
+    assert!(!allowed(&json), "外した権限が、まだ効いている: {json}");
+}
+
+#[tokio::test]
+#[ignore = "本物の OpenFGA が要る（CI の job openfga が --ignored で流す）"]
+async fn 外した権限は_cache_を有効にした_openfga_でも_次の_check_から効く() {
+    revoked_takes_effect(false).await;
+}
+
+#[tokio::test]
+#[ignore = "本物の OpenFGA が要る（CI の job openfga が --ignored で流す）"]
+async fn 外した権限は_cache_を有効にした_openfga_でも_次の_check_batch_から効く() {
+    revoked_takes_effect(true).await;
+}
+
+#[tokio::test]
+#[ignore = "本物の OpenFGA が要る（CI の job openfga が --ignored で流す）"]
+async fn 一括は_許す_許さない_よその区分_同じ問いを混ぜても_問いの順に答える() {
+    let mut f = fixture().await;
+    let alice = format!("user:idp/{}", unique());
+    let bob = format!("user:idp/{}-bob", unique());
+    let area = f.area_with_viewer(&alice).await;
+    let q = |user: &str, relation: &str, area: &str| json!({"subject": user, "relation": relation, "area": area});
+    let (status, json) = f
+        .post(
+            "/api/check-batch",
+            json!({"checks": [
+                q(&alice, "can_view", &area),
+                q(&bob, "can_view", &area),
+                q(&alice, "can_view", "pagetray/ai/pages"),
+                q(&alice, "can_edit", &area),
+                q(&alice, "can_view", &area),
+            ]}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{json}");
+    assert_eq!(json["results"][0], json!({"allowed": true}), "{json}");
+    assert_eq!(json["results"][1], json!({"allowed": false}), "{json}");
+    assert_eq!(
+        json["results"][2]["error"]["code"], "errors.foreignArea",
+        "{json}"
+    );
+    assert_eq!(json["results"][3], json!({"allowed": false}), "{json}");
+    assert_eq!(json["results"][4], json!({"allowed": true}), "{json}");
+    // 1 件だけの問いも、本物で通る。
+    let (status, json) = f.post("/api/check", q(&alice, "can_view", &area)).await;
+    assert_eq!(status, StatusCode::OK, "{json}");
+    assert_eq!(json, json!({"allowed": true}));
+}

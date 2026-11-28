@@ -1,10 +1,19 @@
 //! authzdesk の server: 道具（使い手）が権限の判定を訊き、人が画面で付け外しする、権限管理のサービス。
 //!
-//! 今あるのは骨だけ: 設定（[`config`]）・入口の守りの層（[`guard`]）・`/healthz`・画面がまだ無いことを書いた入口（`/`）。
-//! 判定（OpenFGA に訊く）・付け外しと記録・画面は、段ごとに足す。
+//! 今あるのは: 設定（[`config`]）・入口の守りの層（[`guard`]）・`/healthz`・画面がまだ無いことを書いた入口（`/`）と、
+//! 判定の API（`POST /api/check`・`POST /api/check-batch`。資格は [`auth`]、決まりは [`check`]、OpenFGA は [`decider`]）。
+//! 付け外しと記録・画面は、段ごとに足す。
+mod api;
+mod auth;
+pub mod check;
 pub mod config;
+pub mod db;
+pub mod decider;
 mod errors;
+mod generated;
 mod guard;
+
+pub use api::App;
 
 use std::time::Duration;
 
@@ -12,7 +21,7 @@ use axum::Router;
 use axum::http::{StatusCode, header};
 use axum::middleware;
 use axum::response::{Html, IntoResponse, Response};
-use axum::routing::get;
+use axum::routing::{get, post_service};
 
 /// 画面の応答に付ける Content-Security-Policy。script と style は、authzdesk 自身が配る file だけを許す（callboard と同じ値）。
 /// inline の script・style と JavaScript の `eval` は許さない。form を送れるのは authzdesk 自身へだけ。
@@ -39,14 +48,43 @@ impl Default for Config {
     }
 }
 
+/// 判定の API が使う物（資格の置き場と、判定の係）。
+#[derive(Clone, Debug)]
+pub struct Service {
+    pub db: db::Db,
+    pub checker: check::Checker,
+}
+
 /// 動かす Router。
-pub fn app() -> Router {
-    app_with(Config::default())
+pub fn app(service: Service) -> Router {
+    app_with(service, Config::default())
 }
 
 /// 動かす Router（守りの層の設定を渡す）。
-pub fn app_with(config: Config) -> Router {
+pub fn app_with(service: Service, config: Config) -> Router {
+    let checker = service.checker.clone();
+    let checker_batch = service.checker.clone();
+    let generated =
+        authzdesk_sdk::Authzdesk::builder(authzdesk_sdk::AuthzdeskConfig::builder().build())
+            .get_health(api::get_health)
+            .check(move |input, app, deadline| api::check(checker.clone(), input, app, deadline))
+            .check_batch(move |input, app, deadline| {
+                api::check_batch(checker_batch.clone(), input, app, deadline)
+            })
+            .build()
+            .expect("どの操作にも handler がある");
+    let generated = generated::Generated::new(generated);
+    // 判定の道（POST だけ）を骨に渡し、その前で資格を確かめる。ほかの method・ほかの道・無い道は、手で書いた物が
+    // 守りと同じ形で答える（405 errors.method・404 errors.notFound）。
+    let api = Router::new()
+        .route("/api/check", post_service(generated.clone()))
+        .route("/api/check-batch", post_service(generated))
+        .route_layer(middleware::from_fn_with_state(
+            (service.db, service.checker.limits().deadline),
+            auth::auth,
+        ));
     Router::new()
+        .merge(api)
         .route("/", get(home))
         .route("/healthz", get(healthz))
         .fallback(not_found)

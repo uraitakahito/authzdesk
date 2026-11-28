@@ -281,6 +281,7 @@ structure PayloadTooLarge {
 
 /// 混んでいる（`errors.overloaded`）・OpenFGA が答えない（`errors.unavailable`）・時間がかかりすぎた（守りの層）。
 /// 少し待って送り直す。許さない（`allowed: false`）とは違う: 判定できなかった。
+/// 判定の締め切りは受けてから 1.5 秒（既定）。使い手は、時間切れをこれより長く（例 2 秒）取り、503 の印で判定できないことを知る。
 @error("server")
 @httpError(503)
 @retryable

@@ -1,6 +1,7 @@
 //! authzdesk の server を起こす binary（authzdesk-server）。
 //! - 設定は環境変数（[`authzdesk::config`]）。待ち受けられなければ、訳を出して起きない。
-//! - 記録は stdout だけ（付け外しの記録の DB は段 3 で足す）。
+//! - 資格の置き場（SQLite）を開き、OpenFGA の model が在るかを見てから受ける（無ければ起きない）。
+//! - 記録は stdout だけ。
 //! - 止める合図（SIGTERM・SIGINT）で新しい問い合わせを断り、走っている物を終えてから閉じる。
 use std::process::ExitCode;
 
@@ -26,11 +27,12 @@ async fn main() -> ExitCode {
     }
 }
 
-const USAGE: &str = "使い方: authzdesk-server（環境変数 AUTHZDESK_LISTEN で起きる）";
+const USAGE: &str = "使い方: authzdesk-server（設定は環境変数 AUTHZDESK_*。docs の「動かす」）";
 
 /// 起きて、止める合図まで受け続ける。
 async fn serve() -> Result<(), Box<dyn std::error::Error>> {
-    let settings = Settings::from_env();
+    let settings = Settings::from_env()?;
+    // 先に待ち受ける（口の誤りを、OpenFGA に依らずに出す）。受けるのは、下の確かめの後。
     let listener = tokio::net::TcpListener::bind(&settings.listen)
         .await
         .map_err(|e| {
@@ -39,6 +41,20 @@ async fn serve() -> Result<(), Box<dyn std::error::Error>> {
                 settings.listen
             )
         })?;
+    let db = authzdesk::db::Db::open(&settings.db)
+        .await
+        .map_err(|e| format!("AUTHZDESK_DB（{}）を開けない: {e}", settings.db))?;
+    let openfga = authzdesk::decider::OpenFga::new(
+        &settings.openfga.url,
+        &settings.openfga.store_id,
+        &settings.openfga.model_id,
+        settings.openfga.token.as_deref(),
+    )?;
+    openfga.ensure_model().await?;
+    let service = authzdesk::Service {
+        db,
+        checker: authzdesk::check::Checker::new(std::sync::Arc::new(openfga), settings.limits),
+    };
     // 待ち受けた所を出す（port を 0 にして空いた port を取らせた時も、取れた port が読める）。
     tracing::info!(
         "authzdesk {} listen={}",
@@ -50,7 +66,7 @@ async fn serve() -> Result<(), Box<dyn std::error::Error>> {
     // 合図が来たら新しい問い合わせを断り、走っている物を終えてから閉じる。
     let mut term = signal(SignalKind::terminate())?;
     let mut int = signal(SignalKind::interrupt())?;
-    axum::serve(listener, authzdesk::app())
+    axum::serve(listener, authzdesk::app(service))
         .with_graceful_shutdown(async move {
             let name = tokio::select! {
                 _ = term.recv() => "SIGTERM",

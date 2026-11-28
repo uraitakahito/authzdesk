@@ -5,7 +5,9 @@ yanked = "deny"
 # crate の license。authzdesk は MIT で配る（binary に、crate の code が入る）。
 # ここに無い license の crate が入ると落ちる。足す時は、MIT の物と一緒に配れるかを見てから、PR で足す。
 [licenses]
-allow = ["MIT", "Apache-2.0", "Unicode-3.0", "BSD-3-Clause"]
+# Zlib は、castlist・usagescope と同じく許す（MIT と同じく使う・変える・配るを許す短い license。
+# 段 2 で openfga-client の build の依存 foldhash が持ち込んだ）。
+allow = ["MIT", "Apache-2.0", "Unicode-3.0", "BSD-3-Clause", "Zlib"]
 
 # 許す一覧の外の license を、名指した crate 1 つだけに許す。訳も一緒に書く。
 # minicbor（BlueOak-1.0.0）: 定義から作った骨（crates/authzdesk-sdk）の server の実行の crate aws-smithy-http-server が、
