@@ -1,0 +1,19 @@
+# authzdesk の登録の命令（binary authzdesk）。使い手・組・区分・管理者・資格を登録する（段 3 で足す。今は骨だけ）。
+[package]
+name = "authzdesk-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "authzdesk"
+path = "src/main.rs"
+
+[dependencies]
+authzdesk-core = { path = "../core" }
+
+[lints.clippy]
+await_holding_lock = "deny"
+disallowed_methods = "deny"

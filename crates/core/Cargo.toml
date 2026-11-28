@@ -1,0 +1,13 @@
+# authzdesk の型（使い手・組・区分・主体・関係）と、OpenFGA に依らない決まり。server と CLI が共に使う。
+# 今は骨だけ（型は段 1b の共通の model と、段 2・3 で足す）。
+[package]
+name = "authzdesk-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints.clippy]
+await_holding_lock = "deny"
+disallowed_methods = "deny"
