@@ -32,6 +32,7 @@ mdbook build docs                                                  # この本�
 ```sh
 container run -d --name authzdesk-test-it -p 127.0.0.1:18852:8081 -p 127.0.0.1:18853:8080 \
   -e OPENFGA_CHECK_QUERY_CACHE_ENABLED=true -e OPENFGA_CHECK_QUERY_CACHE_TTL=300s \
+  -e OPENFGA_CHECK_ITERATOR_CACHE_ENABLED=true \
   openfga/openfga:v1.10.2 run --playground-enabled=false
 fga store create --api-url http://127.0.0.1:18853 --name authzdesk-it --model fga/model.fga   # 出た store と model の id を下に書く
 AUTHZDESK_TEST_OPENFGA_URL=http://127.0.0.1:18852 AUTHZDESK_TEST_OPENFGA_STORE_ID=<store> AUTHZDESK_TEST_OPENFGA_MODEL_ID=<model> \
