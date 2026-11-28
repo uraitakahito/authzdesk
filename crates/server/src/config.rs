@@ -137,14 +137,14 @@ mod tests {
         let s = read(&[
             ("AUTHZDESK_LISTEN", "127.0.0.1:18850"),
             ("AUTHZDESK_OPENFGA_TOKEN", "secret"),
-            ("AUTHZDESK_MAX_INFLIGHT", "10"),
+            ("AUTHZDESK_MAX_INFLIGHT", "60"),
             ("AUTHZDESK_OPENFGA_CONCURRENCY", "60"),
             ("AUTHZDESK_DEADLINE_MS", "200"),
         ])
         .unwrap();
         assert_eq!(s.listen, "127.0.0.1:18850");
         assert_eq!(s.openfga.token.as_deref(), Some("secret"));
-        assert_eq!(s.limits.max_inflight, 10);
+        assert_eq!(s.limits.max_inflight, 60);
         assert_eq!(s.limits.openfga_concurrency, 60);
         assert_eq!(s.limits.deadline, Duration::from_millis(200));
         assert_eq!(
@@ -172,6 +172,19 @@ mod tests {
                 .contains("50 以上")
         );
         assert!(read(&[("AUTHZDESK_MAX_INFLIGHT", "x")]).is_err());
+        // 一括の 50 件より小さいと、一括がいつも混んでいる扱いになる。
+        assert!(
+            read(&[("AUTHZDESK_MAX_INFLIGHT", "49")])
+                .unwrap_err()
+                .contains("50 以上")
+        );
+        // 締め切りは、守りの層の時間切れ（5 秒）より短く。
+        assert!(read(&[("AUTHZDESK_DEADLINE_MS", "4000")]).is_ok());
+        assert!(
+            read(&[("AUTHZDESK_DEADLINE_MS", "4001")])
+                .unwrap_err()
+                .contains("4000 以下")
+        );
         assert!(read(&[("AUTHZDESK_DEADLINE_MS", "0")]).is_err());
     }
 }

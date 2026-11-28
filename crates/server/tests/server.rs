@@ -291,6 +291,30 @@ fn openfga_の_model_を読めなければ_訳を出して起きない() {
 }
 
 #[test]
+fn openfga_の口が答えなければ_時間を限って_訳を出して起きない() {
+    // 口は開くが何も答えない相手（接続は OS が受けるが、gRPC の答えが来ない）。
+    let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", silent.local_addr().unwrap());
+    let started = Instant::now();
+    let output = command(&[
+        ("AUTHZDESK_LISTEN", "127.0.0.1:0"),
+        ("AUTHZDESK_DB", ":memory:"),
+    ])
+    .envs(UNREACHABLE_OPENFGA)
+    .env("AUTHZDESK_OPENFGA_URL", &url)
+    .output()
+    .expect("authzdesk-server を起こす");
+    let took = started.elapsed();
+    drop(silent);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let out = String::from_utf8_lossy(&output.stdout);
+    assert!(out.contains("OpenFGA の model を"), "{out}");
+    assert!(out.contains("秒"), "{out}");
+    assert!(took < Duration::from_secs(20), "{took:?}");
+    assert!(!out.contains(" listen="), "{out}");
+}
+
+#[test]
 fn openfga_の設定が無ければ_訳を出して起きない() {
     let output = command(&[("AUTHZDESK_LISTEN", "127.0.0.1:0")])
         .output()

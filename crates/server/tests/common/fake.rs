@@ -16,6 +16,8 @@ pub struct Fake {
     pub now: AtomicUsize,
     pub peak: AtomicUsize,
     pub calls: AtomicUsize,
+    /// 一括の道（BatchCheck）で訊かれた回数。
+    pub batch_calls: AtomicUsize,
     /// 一括の答えの、この番号を unavailable にする（OpenFGA が項目の誤りを返した形）。
     pub unavailable_at: Option<usize>,
 }
@@ -24,15 +26,22 @@ impl Decider for Fake {
     fn decide<'a>(
         &'a self,
         questions: &'a [Question],
+        batch: bool,
     ) -> BoxFuture<'a, Result<Vec<Answer>, Unreachable>> {
         Box::pin(async move {
             self.calls.fetch_add(1, Ordering::SeqCst);
+            if batch {
+                self.batch_calls.fetch_add(1, Ordering::SeqCst);
+            }
             let now = self.now.fetch_add(questions.len(), Ordering::SeqCst) + questions.len();
             self.peak.fetch_max(now, Ordering::SeqCst);
             tokio::time::sleep(self.delay).await;
             self.now.fetch_sub(questions.len(), Ordering::SeqCst);
             if self.fail {
-                return Err(Unreachable("偽: 届かない".to_owned()));
+                return Err(Unreachable {
+                    code: "Unavailable".to_owned(),
+                    message: "偽: 届かない".to_owned(),
+                });
             }
             Ok(questions
                 .iter()

@@ -42,6 +42,12 @@ impl Db {
             .await
     }
 
+    /// 接続を 1 本握る（試験が、表を引けない形を作るため）。
+    #[doc(hidden)]
+    pub async fn hold(&self) -> sqlx::pool::PoolConnection<sqlx::Sqlite> {
+        self.pool.acquire().await.expect("接続を取る")
+    }
+
     /// 資格を足す（鍵の hash と使い手）。段 3 の `authzdesk key issue` と、試験が使う。
     pub async fn add_credential(&self, app: &str, key_hash: &str) -> Result<(), sqlx::Error> {
         sqlx::query("INSERT INTO credentials (app, key_hash, created_at) VALUES (?, ?, ?)")

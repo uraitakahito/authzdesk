@@ -28,17 +28,31 @@ pub enum Answer {
     Unavailable,
 }
 
-/// OpenFGA に届かない・答えが来ない（問いの全体）。
+/// OpenFGA に届かない・答えが来ない・誤りを返した（問いの全体）。`code` は gRPC の code の名（記録で分ける）。
 #[derive(Debug)]
-pub struct Unreachable(pub String);
+pub struct Unreachable {
+    pub code: String,
+    pub message: String,
+}
+
+impl Unreachable {
+    fn from_status(status: &tonic::Status) -> Self {
+        Self {
+            code: format!("{:?}", status.code()),
+            message: status.message().to_owned(),
+        }
+    }
+}
 
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
-/// 判定を訊く所。答えは問いと同じ順・同じ数。
+/// 判定を訊く所。答えは問いと同じ順・同じ数。`batch` は一括の道（`/api/check-batch`）から来た問いか
+/// （一括は、件数に依らず OpenFGA の一括の道で訊き、項目の誤りを項目に写す）。
 pub trait Decider: Send + Sync + 'static {
     fn decide<'a>(
         &'a self,
         questions: &'a [Question],
+        batch: bool,
     ) -> BoxFuture<'a, Result<Vec<Answer>, Unreachable>>;
 }
 
@@ -146,7 +160,7 @@ impl OpenFga {
                 ..Default::default()
             })
             .await
-            .map_err(|e| Unreachable(e.message().to_owned()))?;
+            .map_err(|e| Unreachable::from_status(&e))?;
         Ok(vec![Answer::Allowed(response.into_inner().allowed)])
     }
 
@@ -172,7 +186,7 @@ impl OpenFga {
                 consistency: ConsistencyPreference::HigherConsistency as i32,
             })
             .await
-            .map_err(|e| Unreachable(e.message().to_owned()))?;
+            .map_err(|e| Unreachable::from_status(&e))?;
         let mut result = response.into_inner().result;
         Ok((0..questions.len())
             .map(
@@ -190,7 +204,9 @@ impl Decider for OpenFga {
     fn decide<'a>(
         &'a self,
         questions: &'a [Question],
+        batch: bool,
     ) -> BoxFuture<'a, Result<Vec<Answer>, Unreachable>> {
+        let _ = batch;
         Box::pin(async move {
             match questions {
                 [] => Ok(Vec::new()),

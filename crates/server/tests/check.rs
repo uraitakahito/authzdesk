@@ -419,3 +419,102 @@ async fn openfga_に届かなければ_503_unavailable() {
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{json}");
     assert_eq!(json["code"], "errors.unavailable");
 }
+
+#[tokio::test]
+async fn 資格の表が塞がっていても_締め切りの内に_503_overloaded() {
+    let fake = Arc::new(allowing(&[ALICE]));
+    let limits = Limits {
+        deadline: Duration::from_millis(300),
+        ..Limits::default()
+    };
+    let (app, service, key) = setup(fake, limits).await;
+    // memory の上の DB は接続が 1 本なので、それを握って資格を引けなくする。
+    let held = service.db.hold().await;
+    let started = Instant::now();
+    let (status, headers, json) = call(
+        &app,
+        "/api/check",
+        &question(ALICE, "can_view", AREA),
+        Some(&key),
+    )
+    .await;
+    let took = started.elapsed();
+    drop(held);
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{json}");
+    assert_eq!(error_type(&headers), "Unavailable");
+    assert_eq!(json["code"], "errors.overloaded");
+    assert!(
+        took < Duration::from_millis(600),
+        "締め切りの内に返らない: {took:?}"
+    );
+}
+
+#[tokio::test]
+async fn 一括は自分の区分の問いが_1_つでも_一括の道で訊く() {
+    let fake = Arc::new(allowing(&[ALICE]));
+    let (app, _, key) = setup(fake.clone(), Limits::default()).await;
+    let batch = json!({"checks": [
+        question(ALICE, "can_view", "pagetray/ai/pages"),
+        question(ALICE, "can_view", AREA),
+    ]});
+    let (status, _, json) = call(&app, "/api/check-batch", &batch, Some(&key)).await;
+    assert_eq!(status, StatusCode::OK, "{json}");
+    assert_eq!(fake.batch_calls.load(Ordering::SeqCst), 1);
+    assert_eq!(fake.calls.load(Ordering::SeqCst), 1);
+    // 1 件の check は、一括の道を通らない。
+    let (status, _, _) = call(
+        &app,
+        "/api/check",
+        &question(ALICE, "can_view", AREA),
+        Some(&key),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(fake.batch_calls.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn 判定の道は_post_だけで_ほかの_method_は守りと同じ形の_405() {
+    let (app, _, key) = setup(Arc::new(allowing(&[ALICE])), Limits::default()).await;
+    for path in ["/api/check", "/api/check-batch"] {
+        for method in ["GET", "PUT", "DELETE"] {
+            let request = Request::builder()
+                .method(method)
+                .uri(path)
+                .header(header::HOST, "127.0.0.1:8805")
+                .header(header::AUTHORIZATION, format!("Bearer {key}"))
+                .body(Body::empty())
+                .unwrap();
+            let (status, headers, text) = send(&app, request).await;
+            assert_eq!(
+                status,
+                StatusCode::METHOD_NOT_ALLOWED,
+                "{method} {path}: {text}"
+            );
+            assert_eq!(error_type(&headers), "MethodNotAllowed", "{method} {path}");
+            let json: Value = serde_json::from_str(&text).unwrap();
+            assert_eq!(json["code"], "errors.method");
+            assert!(
+                headers
+                    .get(header::ALLOW)
+                    .unwrap()
+                    .to_str()
+                    .unwrap()
+                    .contains("POST")
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn bearer_の字は大文字と小文字を問わない() {
+    let (app, _, key) = setup(Arc::new(allowing(&[ALICE])), Limits::default()).await;
+    for scheme in ["bearer", "BEARER", "Bearer"] {
+        let request = Request::post("/api/check")
+            .header(header::HOST, "127.0.0.1")
+            .header(header::AUTHORIZATION, format!("{scheme} {key}"))
+            .body(Body::from(question(ALICE, "can_view", AREA).to_string()))
+            .unwrap();
+        assert_eq!(send(&app, request).await.0, StatusCode::OK, "{scheme}");
+    }
+}

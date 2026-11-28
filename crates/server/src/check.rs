@@ -118,13 +118,14 @@ impl Checker {
                 .map_err(|_| Refusal::Overloaded)?
                 .map_err(|_| Refusal::Unavailable)?;
 
-        let answers = tokio::time::timeout_at(deadline, self.decider.decide(&asked))
-            .await
-            .map_err(|_| Refusal::Unavailable)?
-            .map_err(|e| {
-                tracing::warn!(error = %e.0, "OpenFGA に届かない");
-                Refusal::Unavailable
-            })?;
+        let answers =
+            tokio::time::timeout_at(deadline, self.decider.decide(&asked, asked.len() > 1))
+                .await
+                .map_err(|_| Refusal::Unavailable)?
+                .map_err(|e| {
+                    tracing::warn!(code = %e.code, error = %e.message, "OpenFGA に届かない");
+                    Refusal::Unavailable
+                })?;
         if answers.len() != asked.len() {
             tracing::warn!(
                 want = asked.len(),
