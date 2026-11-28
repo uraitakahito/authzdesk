@@ -1,8 +1,9 @@
 //! authzdesk の server: 道具（使い手）が権限の判定を訊き、人が画面で付け外しする、権限管理のサービス。
 //!
-//! 今あるのは: 設定（[`config`]）・入口の守りの層（[`guard`]）・`/healthz`・画面がまだ無いことを書いた入口（`/`）と、
-//! 判定の API（`POST /api/check`・`POST /api/check-batch`。資格は [`auth`]、決まりは [`check`]、OpenFGA は [`decider`]）。
-//! 付け外しと記録・画面は、段ごとに足す。
+//! 今あるのは: 設定（[`config`]）・入口の守りの層（[`guard`]）・`/healthz`・
+//! 判定の API（`POST /api/check`・`POST /api/check-batch`。資格は [`auth`]、決まりは [`check`]、OpenFGA は [`decider`]）・
+//! 付け外しと記録（[`grants`]）・登録（[`registry`]）と、人の画面とサインイン（[`ui`]。OIDC は [`oidc`]、群の人は [`idp`]、
+//! session と書く道の守りは [`session`]）。
 mod api;
 mod auth;
 pub mod check;
@@ -26,7 +27,7 @@ use std::time::Duration;
 use axum::Router;
 use axum::http::{StatusCode, header};
 use axum::middleware;
-use axum::response::{Html, IntoResponse, Response};
+use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post_service};
 
 /// 画面の応答に付ける Content-Security-Policy。script と style は、authzdesk 自身が配る file だけを許す（callboard と同じ値）。
@@ -95,7 +96,6 @@ pub fn app_with(service: Service, config: Config) -> Router {
     Router::new()
         .merge(api)
         .merge(screens)
-        .route("/", get(home))
         .route("/healthz", get(healthz))
         .fallback(not_found)
         .method_not_allowed_fallback(method_not_allowed)
@@ -107,25 +107,6 @@ pub fn app_with(service: Service, config: Config) -> Router {
         .layer(middleware::from_fn(guard::guard))
         // 一番外に置く。guard が断った答えにも付く。
         .layer(middleware::from_fn(guard::stamp))
-}
-
-/// 入口の HTML。画面はまだ無い（inline の script・style は書かない。[`CSP`] が断る）。
-const HOME: &str = "<!doctype html>
-<html lang=\"ja\">
-<head>
-<meta charset=\"utf-8\">
-<title>authzdesk</title>
-</head>
-<body>
-<h1>authzdesk</h1>
-<p>画面はまだ有りません。</p>
-</body>
-</html>
-";
-
-/// `GET /`: 入口。
-async fn home() -> Html<&'static str> {
-    Html(HOME)
 }
 
 /// 無い道: 守りの層と同じ形の誤りで返す。

@@ -82,6 +82,8 @@ type Client = OpenFgaServiceClient<InterceptedService<Channel, Bearer>>;
 
 /// OpenFGA につなぐ時間の上限。
 pub const CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+/// 物の tuple を読む頁の数の上限（1 頁 100 件）。
+pub const READ_OBJECT_PAGES: usize = 50;
 /// 起きる時に model を読む時間の上限。
 pub const START_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 
@@ -318,11 +320,44 @@ impl Tuples for OpenFga {
         object: &'a str,
     ) -> BoxFuture<'a, Result<Vec<Tuple>, Unreachable>> {
         Box::pin(async move {
-            let _ = object;
-            Err(Unreachable {
-                code: "Unimplemented".to_owned(),
-                message: "まだ".to_owned(),
-            })
+            // 頁（100 件）を続けて読む。区分の画面に出す数なので、上限（[`READ_OBJECT_PAGES`] 頁）で止める。
+            let mut found = Vec::new();
+            let mut token = String::new();
+            for _ in 0..READ_OBJECT_PAGES {
+                let response = self
+                    .client
+                    .clone()
+                    .read(ReadRequest {
+                        store_id: self.store_id.clone(),
+                        tuple_key: Some(ReadRequestTupleKey {
+                            object: object.to_owned(),
+                            ..Default::default()
+                        }),
+                        page_size: Some(100),
+                        continuation_token: token,
+                        consistency: ConsistencyPreference::HigherConsistency as i32,
+                    })
+                    .await
+                    .map_err(|e| Unreachable::from_status(&e))?
+                    .into_inner();
+                found.extend(response.tuples.into_iter().filter_map(|t| {
+                    t.key.map(|k| Tuple {
+                        subject: k.user,
+                        relation: k.relation,
+                        object: k.object,
+                    })
+                }));
+                if response.continuation_token.is_empty() {
+                    return Ok(found);
+                }
+                token = response.continuation_token;
+            }
+            tracing::warn!(
+                object,
+                pages = READ_OBJECT_PAGES,
+                "物の tuple が多すぎる（続きは読まない）"
+            );
+            Ok(found)
         })
     }
 

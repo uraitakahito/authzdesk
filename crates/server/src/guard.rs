@@ -77,7 +77,7 @@ pub async fn guard(mut request: Request, next: Next) -> Response {
 
 /// `Origin` が、要求の `Host` から作った authzdesk 自身の origin（`http://<Host>`）と字で同じか。
 /// authzdesk は TLS を自分で持たない（host の中の口だけで答える）ので、`https://` は受けない。
-fn same_origin(origin: &HeaderValue, host: Option<&HeaderValue>) -> bool {
+pub(crate) fn same_origin(origin: &HeaderValue, host: Option<&HeaderValue>) -> bool {
     let (Ok(origin), Some(Ok(host))) = (origin.to_str(), host.map(HeaderValue::to_str)) else {
         return false;
     };

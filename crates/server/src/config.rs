@@ -155,8 +155,53 @@ impl Settings {
 
 /// サインインの設定を読む。みな無ければ None、欠けていれば誤り。
 fn read_oidc(get: &impl Fn(&str) -> Option<String>) -> Result<Option<OidcSettings>, String> {
-    let _ = get;
-    Ok(None)
+    const NEED: [&str; 4] = [
+        "AUTHZDESK_OIDC_ISSUER",
+        "AUTHZDESK_OIDC_CLIENT_ID",
+        "AUTHZDESK_PUBLIC_URL",
+        "AUTHZDESK_IDP_USER_POOL_ID",
+    ];
+    let backchannel = get("AUTHZDESK_OIDC_BACKCHANNEL");
+    let values: Vec<Option<String>> = NEED.iter().map(|name| get(name)).collect();
+    if backchannel.is_none() && values.iter().all(Option::is_none) {
+        return Ok(None);
+    }
+    let missing: Vec<&str> = NEED
+        .iter()
+        .zip(&values)
+        .filter(|(_, v)| v.is_none())
+        .map(|(name, _)| *name)
+        .collect();
+    if !missing.is_empty() {
+        return Err(format!(
+            "サインインの設定が欠けている（{} が無い。AUTHZDESK_OIDC_*・AUTHZDESK_PUBLIC_URL・AUTHZDESK_IDP_USER_POOL_ID は、みな書くか、みな書かない）",
+            missing.join("・")
+        ));
+    }
+    let url = |name: &str, v: String| -> Result<String, String> {
+        if v.starts_with("http://") || v.starts_with("https://") {
+            Ok(v.trim_end_matches('/').to_owned())
+        } else {
+            Err(format!("{name} は http:// か https:// で始める（{v}）"))
+        }
+    };
+    let mut values = values.into_iter().flatten();
+    let mut next = || values.next().unwrap_or_default();
+    let issuer = url(NEED[0], next())?;
+    let client_id = next();
+    let public_url = url(NEED[2], next())?;
+    let user_pool_id = next();
+    let backchannel = match backchannel {
+        Some(v) => url("AUTHZDESK_OIDC_BACKCHANNEL", v)?,
+        None => issuer.clone(),
+    };
+    Ok(Some(OidcSettings {
+        issuer,
+        backchannel,
+        client_id,
+        public_url,
+        user_pool_id,
+    }))
 }
 
 #[cfg(test)]

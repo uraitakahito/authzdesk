@@ -8,7 +8,7 @@
 //!   form の隠れた欄の CSRF の token を、session の行の token と字で照らす（[`check_write`]）。
 use std::time::Duration;
 
-use axum::http::HeaderMap;
+use axum::http::{HeaderMap, header};
 
 use crate::db::Db;
 
@@ -36,33 +36,64 @@ impl Session {
     }
 }
 
-/// 要求の cookie から、session の id を読む。
+/// 要求の cookie から、session の id を読む（乱数の id の形の物だけ）。
 pub fn cookie_id(headers: &HeaderMap) -> Option<String> {
-    let _ = headers;
-    None
+    headers
+        .get_all(header::COOKIE)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(';'))
+        .filter_map(|pair| pair.trim().split_once('='))
+        .find(|(name, value)| *name == COOKIE && looks_like_id(value))
+        .map(|(_, value)| value.to_owned())
 }
 
-/// id の hash（表に置く物）。
+/// 乱数の id の形（32 byte の base64url の 43 字）。
+fn looks_like_id(value: &str) -> bool {
+    value.len() == 43
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+/// id の hash（表に置く物。SHA-256 の 16 進）。
 pub fn id_hash(id: &str) -> String {
-    let _ = id;
-    String::new()
+    authzdesk_core::credential::key_hash(id)
 }
 
-/// cookie を置く `Set-Cookie` の値（`max_age` 秒で切れる）。
+/// cookie を置く `Set-Cookie` の値（`max_age` で切れる）。
 pub fn set_cookie(id: &str, max_age: Duration) -> String {
-    let _ = (id, max_age);
-    String::new()
+    format!(
+        "{COOKIE}={id}; Max-Age={}; Path=/; HttpOnly; SameSite=Lax",
+        max_age.as_secs()
+    )
 }
 
 /// cookie を消す `Set-Cookie` の値。
 pub fn clear_cookie() -> String {
-    String::new()
+    format!("{COOKIE}=; Max-Age=0; Path=/; HttpOnly; SameSite=Lax")
+}
+
+/// 今から `ttl` 後の時刻の字（表の期限）。
+pub fn expires_in(ttl: Duration) -> String {
+    let ttl = time::Duration::try_from(ttl).unwrap_or(time::Duration::ZERO);
+    crate::db::stamp(time::OffsetDateTime::now_utc() + ttl)
 }
 
 /// 要求の cookie の、サインインした人の session を引く（無い・切れた・サインイン前なら None）。
 pub async fn current(db: &Db, headers: &HeaderMap) -> Result<Option<Session>, sqlx::Error> {
-    let _ = (db, headers);
-    Ok(None)
+    let Some(id) = cookie_id(headers) else {
+        return Ok(None);
+    };
+    let hash = id_hash(&id);
+    Ok(db.active_session(&hash).await?.and_then(|row| {
+        Some(Session {
+            sub: row.sub?,
+            name: row.name?,
+            csrf: row.csrf?,
+            id_hash: hash,
+        })
+    }))
 }
 
 /// 書く道を断る訳。
@@ -78,12 +109,29 @@ pub enum WriteRefused {
 
 /// 書く道（form の POST）の守り。`csrf` は form の隠れた欄の値。
 pub fn check_write(headers: &HeaderMap, session: &Session, csrf: &str) -> Result<(), WriteRefused> {
-    let _ = (headers, session, csrf);
-    Err(WriteRefused::Origin)
+    check_origin(headers)?;
+    if csrf.is_empty() || !same_bytes(csrf.as_bytes(), session.csrf.as_bytes()) {
+        return Err(WriteRefused::Csrf);
+    }
+    Ok(())
 }
 
 /// `Origin` と `Sec-Fetch-Site` だけを見る（session の無いサインアウトの POST も、これは見る）。
+/// 守りの層は `Origin` の無い POST を通す（使い手の process のため）ので、session で認める道だけ、さらに絞る。
 pub fn check_origin(headers: &HeaderMap) -> Result<(), WriteRefused> {
-    let _ = headers;
-    Err(WriteRefused::Origin)
+    let origin = headers.get(header::ORIGIN).ok_or(WriteRefused::Origin)?;
+    if !crate::guard::same_origin(origin, headers.get(header::HOST)) {
+        return Err(WriteRefused::Origin);
+    }
+    if let Some(site) = headers.get("sec-fetch-site")
+        && site.as_bytes() != b"same-origin"
+    {
+        return Err(WriteRefused::FetchSite);
+    }
+    Ok(())
+}
+
+/// 字の比べ（長さが同じなら、違う所に依らず同じ手間で比べる）。
+fn same_bytes(a: &[u8], b: &[u8]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }

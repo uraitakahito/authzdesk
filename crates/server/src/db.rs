@@ -306,13 +306,17 @@ pub struct SessionRow {
 impl Db {
     /// 登録した区分の名をみな（名の順）。
     pub async fn areas(&self) -> Result<Vec<String>, sqlx::Error> {
-        Ok(Vec::new())
+        sqlx::query_scalar("SELECT name FROM areas ORDER BY name")
+            .fetch_all(&self.pool)
+            .await
     }
 
     /// 区分の組（登録が無ければ None）。
     pub async fn area_tenant(&self, area: &str) -> Result<Option<String>, sqlx::Error> {
-        let _ = area;
-        Ok(None)
+        sqlx::query_scalar("SELECT tenant FROM areas WHERE name = ?")
+            .bind(area)
+            .fetch_optional(&self.pool)
+            .await
     }
 
     /// 物（`area:…`）の付け外しの記録（新しい順に `limit` 行まで）。
@@ -321,8 +325,11 @@ impl Db {
         object: &str,
         limit: i64,
     ) -> Result<Vec<LogRow>, sqlx::Error> {
-        let _ = (object, limit);
-        Ok(Vec::new())
+        sqlx::query_as("SELECT * FROM grant_log WHERE object = ? ORDER BY id DESC LIMIT ?")
+            .bind(object)
+            .bind(limit)
+            .fetch_all(&self.pool)
+            .await
     }
 
     /// サインイン前の行を置く（id は hash で持つ）。
@@ -333,14 +340,31 @@ impl Db {
         verifier: &str,
         expires_at: &str,
     ) -> Result<(), sqlx::Error> {
-        let _ = (id_hash, state, verifier, expires_at);
+        sqlx::query(
+            "INSERT INTO sessions (id_hash, kind, state, verifier, created_at, expires_at) \
+             VALUES (?, 'login', ?, ?, ?, ?)",
+        )
+        .bind(id_hash)
+        .bind(state)
+        .bind(verifier)
+        .bind(now())
+        .bind(expires_at)
+        .execute(&self.pool)
+        .await?;
         Ok(())
     }
 
     /// サインイン前の行を引いて消す（切れていない物だけを返す。1 度だけ使える）。
     pub async fn take_login(&self, id_hash: &str) -> Result<Option<SessionRow>, sqlx::Error> {
-        let _ = id_hash;
-        Ok(None)
+        let row: Option<SessionRow> = sqlx::query_as(
+            "DELETE FROM sessions WHERE id_hash = ? AND kind = 'login' \
+             RETURNING kind, state, verifier, sub, name, groups, csrf, expires_at",
+        )
+        .bind(id_hash)
+        .fetch_optional(&self.pool)
+        .await?;
+        let now = now();
+        Ok(row.filter(|r| r.expires_at > now))
     }
 
     /// サインインの後の行を置く。
@@ -353,26 +377,50 @@ impl Db {
         csrf: &str,
         expires_at: &str,
     ) -> Result<(), sqlx::Error> {
-        let _ = (id_hash, sub, name, groups, csrf, expires_at);
+        sqlx::query(
+            "INSERT INTO sessions (id_hash, kind, sub, name, groups, csrf, created_at, expires_at) \
+             VALUES (?, 'active', ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(id_hash)
+        .bind(sub)
+        .bind(name)
+        .bind(groups)
+        .bind(csrf)
+        .bind(now())
+        .bind(expires_at)
+        .execute(&self.pool)
+        .await?;
         Ok(())
     }
 
     /// サインインの後の行を引く（切れていない物だけ）。
     pub async fn active_session(&self, id_hash: &str) -> Result<Option<SessionRow>, sqlx::Error> {
-        let _ = id_hash;
-        Ok(None)
+        sqlx::query_as(
+            "SELECT kind, state, verifier, sub, name, groups, csrf, expires_at FROM sessions \
+             WHERE id_hash = ? AND kind = 'active' AND expires_at > ?",
+        )
+        .bind(id_hash)
+        .bind(now())
+        .fetch_optional(&self.pool)
+        .await
     }
 
     /// session の行を消す（サインアウト）。消した行が在れば true。
     pub async fn delete_session(&self, id_hash: &str) -> Result<bool, sqlx::Error> {
-        let _ = id_hash;
-        Ok(false)
+        let done = sqlx::query("DELETE FROM sessions WHERE id_hash = ?")
+            .bind(id_hash)
+            .execute(&self.pool)
+            .await?;
+        Ok(done.rows_affected() > 0)
     }
 
     /// `now` までに切れた行を消す。消した行の数を返す。
     pub async fn delete_expired_sessions(&self, now: &str) -> Result<u64, sqlx::Error> {
-        let _ = now;
-        Ok(0)
+        let done = sqlx::query("DELETE FROM sessions WHERE expires_at <= ?")
+            .bind(now)
+            .execute(&self.pool)
+            .await?;
+        Ok(done.rows_affected())
     }
 }
 

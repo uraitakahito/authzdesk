@@ -91,6 +91,8 @@ async fn world() -> World {
     for area in [AREA, OTHER, PAGES] {
         registry.add_area(area).await.unwrap();
     }
+    // 登録が書いた tuple は数えない（試験は、画面からの書き込みだけを数える）。
+    tuples.writes.store(0, Ordering::SeqCst);
     let settings = OidcSettings {
         issuer: ISSUER.to_owned(),
         backchannel: idp.backchannel(),
