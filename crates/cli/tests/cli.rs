@@ -1,4 +1,4 @@
-//! 登録の命令（binary authzdesk）の骨: 版を出す・使い方を出して 2 で終わる。
+//! 登録の命令（binary authzdesk）: 版・使い方・使い手と鍵・組と区分と管理者（本物の OpenFGA が要る物は #[ignore]）。
 // 試験の道具は同期で書く（async の中ではないので、糸を塞いでも困らない）。
 #![allow(clippy::disallowed_methods)]
 use std::process::Command;

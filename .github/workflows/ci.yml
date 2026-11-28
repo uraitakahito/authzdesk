@@ -69,7 +69,7 @@ jobs:
       # 骨の中の、定義の例（httpRequestTests・httpResponseTests）から作った試験。
       - run: cargo test --locked -p authzdesk_sdk
   openfga:
-    # 本物の OpenFGA に当てる試験（tests/openfga.rs と、binary を起こす tests/server.rs）。どちらも #[ignore] なので、ここで --ignored で流す。
+    # 本物の OpenFGA に当てる試験（crates/server/tests/openfga.rs・binary を起こす tests/server.rs・登録の命令の crates/cli/tests/cli.rs）。みな #[ignore] なので、ここで --ignored で流す。
     # OpenFGA は step の docker run で起こす（services は image に run の引数を渡せない。image に CMD が無い）。
     # check の cache を有効にして起こす: 外した権限が次の要求から効くことを、cache が覚えた true に負けずに見るため。
     if: github.event_name != 'schedule'
@@ -105,7 +105,7 @@ jobs:
             echo "AUTHZDESK_TEST_OPENFGA_STORE_ID=$(jq -r .store.id "$RUNNER_TEMP/store.json")"
             echo "AUTHZDESK_TEST_OPENFGA_MODEL_ID=$(jq -r .model.authorization_model_id "$RUNNER_TEMP/store.json")"
           } >> "$GITHUB_ENV"
-      - run: cargo test --locked -p authzdesk-server -- --ignored
+      - run: cargo test --locked --workspace --exclude authzdesk_sdk -- --ignored
       - if: failure()
         run: docker logs openfga | tail -50
   advisories:

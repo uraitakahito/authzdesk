@@ -12,4 +12,6 @@
 - **共通の model**（`fga/model.fga`）: 使い手 › 組 › 区分 › 主体（`user`・`actor`・`app`・`tenant`・`area`・`actor_role`）。区分の `can_view`・`can_edit`・`can_manage`。
 - **API の定義**（`model/`。Smithy）: `GetHealth`・`Check`（`POST /api/check`）・`CheckBatch`（`POST /api/check-batch`・50 件まで）と、定義から作った server の骨（`crates/authzdesk-sdk/`）。server に判定の道を付けるのは、まだ。
 - **判定の API**: `POST /api/check`・`POST /api/check-batch`（50 件まで）。資格は `Authorization: Bearer <使い手の鍵>`（authzdesk は hash だけを SQLite に持つ）。毎回 OpenFGA に `HIGHER_CONSISTENCY` で訊く（答えを覚えない）。よその使い手の区分は 403、混んでいる・OpenFGA が答えない時は 503（`errors.overloaded`・`errors.unavailable`。締め切りは受けてから 1.5 秒で、資格を引く待ちも含む）。設定は `AUTHZDESK_DB`・`AUTHZDESK_OPENFGA_URL`・`AUTHZDESK_OPENFGA_STORE_ID`・`AUTHZDESK_OPENFGA_MODEL_ID`・`AUTHZDESK_OPENFGA_TOKEN`・`AUTHZDESK_MAX_INFLIGHT`・`AUTHZDESK_OPENFGA_CONCURRENCY`・`AUTHZDESK_DEADLINE_MS`。起きる時に OpenFGA の model が在るかを見る（10 秒の内に読めなければ起きない）。
-- 鍵を出す命令・付け外し・記録・画面は、まだ無い。
+- **登録の命令**（binary `authzdesk`）: `app add`・`tenant add`・`area add`・`manager add|remove --by`・`key issue|list|revoke`。組と区分は OpenFGA を先に書き、流し直しで欠けが直る。
+- **付け外しと記録**（server の lib。HTTP の道は段 4）: 決まり（`can_manage`・`viewer` と `editor` だけ・主体の種類・区分の登録）と、記録 `grant_log`（未を先に置き、済み・変化無し・やめた）と、照らし直し（`AUTHZDESK_RECONCILE_SECS`。既定 60 秒）。
+- 付け外しの HTTP の道と画面は、まだ無い。
