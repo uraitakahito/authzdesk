@@ -488,6 +488,26 @@ async fn 資格の表が塞がっていても_締め切りの内に_503_overload
 }
 
 #[tokio::test]
+async fn 既定の締め切りでも_接続を待ちきれなければ_overloaded() {
+    // 既定の締め切り（1.5 秒）では、接続の待ち（500 ms）が先に尽きる。それも混んでいる扱い（表を読めないのではない）。
+    let (app, service, key) = setup(Arc::new(allowing(&[ALICE])), Limits::default()).await;
+    let held = service.db.hold().await;
+    let started = Instant::now();
+    let (status, _, json) = call(
+        &app,
+        "/api/check",
+        &question(ALICE, "can_view", AREA),
+        Some(&key),
+    )
+    .await;
+    let took = started.elapsed();
+    drop(held);
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{json}");
+    assert_eq!(json["code"], "errors.overloaded");
+    assert!(took < Duration::from_millis(1500), "{took:?}");
+}
+
+#[tokio::test]
 async fn 一括は自分の区分の問いが_1_つでも_一括の道で訊く() {
     let fake = Arc::new(allowing(&[ALICE]));
     let (app, _, key) = setup(fake.clone(), Limits::default()).await;
