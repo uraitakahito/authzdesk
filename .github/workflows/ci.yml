@@ -1,0 +1,40 @@
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    # 弱点の知らせは commit と関わりなく出るので、週に 1 度も流す（月曜 00:00 UTC）。
+    - cron: "0 0 * * 1"
+permissions:
+  contents: read
+# action は commit の SHA で固定する（tag は後から中身が替わりうる）。
+jobs:
+  test:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
+      - run: cargo fmt --all --check
+      # 塞ぐ呼び出し（clippy.toml の disallowed-methods）と、鍵を握ったままの await も、ここで落ちる。
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+      # 公開する字と、答えの字を持つ code に、1 台の機械（「この Mac」）やある人の手元を指す言い方と、兄弟の画面でやめた呼び方が無いか。
+      - run: ci/check-wording.sh
+      # 見張りが、そういう字を本当に当てるか（悪い例で、当たった file と行と NG の行が出る所まで見る）。
+      - run: ci/test-check-wording.sh
+      # tag と版の突き合わせ（ci/check-release-version.sh）の試験。
+      - run: ci/test-check-release-version.sh
+  advisories:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: EmbarkStudios/cargo-deny-action@17aeb3c839e42274e2b8adf721c8c65edfdc74dd # v2.1.3
+        with:
+          # 弱点と、crate の license（MIT の authzdesk と一緒に配れる物か）。
+          command: check advisories licenses
+          # workspace の member をみな見る（root は仮想の workspace）。
+          # この action の既定は --all-features だが、arguments を書くと置き換わる。見るのは、CI で build する
+          # 既定の features の依存だけ、と決めた（build しない features の依存は見ない。callboard と同じ）。
+          arguments: --workspace
