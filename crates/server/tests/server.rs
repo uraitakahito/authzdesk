@@ -77,15 +77,30 @@ impl Server {
             .spawn()
             .expect("authzdesk-server を起こす");
         let mut lines = BufReader::new(child.stdout.take().expect("stdout")).lines();
-        let line = lines
-            .next()
-            .expect("起きた時の行が出る")
-            .expect("stdout を読む");
-        let port = line
-            .split_whitespace()
-            .find_map(|word| word.strip_prefix("listen=127.0.0.1:"))
-            .and_then(|port| port.parse().ok())
-            .unwrap_or_else(|| panic!("待ち受けの行に port が無い: {line}"));
+        // 待ち受けの行の前に、ほかの行（設定の知らせなど）が出ることがある。待ち受けの行まで読む。
+        // 見つからない時は、起こした process を止めてから落とす（止めずに落とすと、残った process が試験を待たせる）。
+        let mut before = Vec::new();
+        let found = loop {
+            match lines.next() {
+                Some(Ok(line)) => {
+                    let port = line
+                        .split_whitespace()
+                        .find_map(|word| word.strip_prefix("listen=127.0.0.1:"))
+                        .and_then(|port| port.parse::<u16>().ok());
+                    match port {
+                        Some(port) => break Some((line, port)),
+                        None if before.len() < 20 => before.push(line),
+                        None => break None,
+                    }
+                }
+                _ => break None,
+            }
+        };
+        let Some((line, port)) = found else {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("待ち受けの行が出ない: {before:#?}");
+        };
         // 残りの行は読み続けて残す（pipe を詰まらせない）。
         let rest: Arc<Mutex<Vec<String>>> = Arc::default();
         let sink = rest.clone();
