@@ -15,6 +15,9 @@ ci/test-check-wording.sh                                           # 上の見�
 ci/test-check-release-version.sh                                   # release の tag と版の突き合わせの試験
 cargo deny check advisories licenses                               # 依存の弱点と license（cargo-deny が要る。CI の job advisories）
 AUTHZDESK_LISTEN=127.0.0.1:18850 cargo run --bin authzdesk-server    # 手元で起こす（止めるのは Ctrl-C）
+fga model test --tests fga/model.fga.yaml                          # 共通の model の assertion（OpenFGA の CLI の fga が要る。CI の job fga）
+ci/gen.sh                                                          # 定義（model/）から server の骨（crates/authzdesk-sdk/）を作り直す（--check で同じかを見る。CI の job model）
+cargo test --locked -p authzdesk_sdk                               # 骨の中の、定義の例から作った試験
 mdbook build docs                                                  # この本を作る
 ```
 
@@ -26,6 +29,9 @@ mdbook build docs                                                  # この本�
 |---|---|
 | `crates/core/` | 型と、OpenFGA に依らない決まり（package `authzdesk-core`。server と CLI が共に使う。今は版だけ） |
 | `crates/server/` | server（package `authzdesk-server`・lib `authzdesk`・binary `authzdesk-server`）。`src/config.rs` 設定・`src/guard.rs` 入口の守り・`src/errors.rs` 断る答えの形・`src/lib.rs` 道（`/`・`/healthz`） |
+| `crates/authzdesk-sdk/` | 定義（`model/`）から smithy-rs が作った server の骨（手で直さない。`ci/gen.sh` で作り直す。既定の cargo の命令からは外してある） |
+| `fga/` | 共通の model（`model.fga`）と、その assertion（`model.fga.yaml`） |
+| `model/` | API の定義（Smithy）と、作り方（`smithy-build.json`） |
 | `crates/cli/` | 登録の命令（package `authzdesk-cli`・binary `authzdesk`。今は `--version` だけ） |
 | `ci/` | 公開する字の見張り（`check-wording.sh`。見るのは README・CHANGELOG・本と、`crates/*/src`）と、release の tag と版の突き合わせ（`check-release-version.sh`）と、それぞれの試験 |
 | `docs/` | この本（mdBook。日本語だけ） |

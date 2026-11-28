@@ -1,0 +1,46 @@
+# 権限の形と API
+
+## 共通の model
+
+authzdesk は、どの使い手（Web Capture・pagetray など）も、1 つの共通の形で足す。原文は repo の `fga/model.fga`（OpenFGA の権限の型の定義）。
+
+| 型 | 中身 | 例 |
+|---|---|---|
+| `user` | IdP の利用者 | `user:idp/<sub>` |
+| `actor` | castlist のアクター（柵の使い手の区分だけ） | `actor:<UUID>` |
+| `app` | 使い手。登録の命令だけが作る | `app:webcapture` |
+| `tenant` | 組。`app`（どの使い手の組か）と `manager`（組の権限を付け外しする者）を持つ | `tenant:webcapture/acme` |
+| `area` | 区分。`tenant`・`viewer`・`editor` を持つ | `area:webcapture/acme/robots-exemptions` |
+| `actor_role` | roster の役割。`member` は保存せず、authzdesk が castlist から引いて問いごとに渡す | `actor_role:tpm` |
+
+判定の API が訊くのは、区分の 3 つの関係だけ:
+
+| 関係 | 許す者 |
+|---|---|
+| `can_view` | 区分の `viewer`・`editor`、組の `manager` |
+| `can_edit` | 区分の `editor`、組の `manager` |
+| `can_manage` | 組の `manager` |
+
+型の定義では書き分けられない決まりは、authzdesk の書く口で守る（段 3 で足す）:
+
+- 組と区分の結び付き（`tenant` の `app`・`area` の `tenant`）は、登録の命令だけが書く。
+- 付け外しの API が書いてよいのは、区分の `viewer`・`editor` だけ（`manager` は登録の命令）。
+- `actor_role#member` を経る関係は、登録で「柵の使い手」と宣言した使い手の区分にだけ付けられる。人の区分には付けられない。castlist のアクターの役割は、誰でも名乗れるラベルなので、守りの境でなく柵として使う。
+
+model の試験は `fga/model.fga.yaml`（OpenFGA の server は要らない）。閲覧だけでは編集できない・組の管理者は区分を見る・編集する・管理できる・組 X の管理者は組 Y に何もできない・役割を付けていない区分では役割の member でも何もできない、などを見る。
+
+## API の定義
+
+API は Smithy で定義する（repo の `model/`）。castlist と同じく、定義から smithy-rs が server の骨（`crates/authzdesk-sdk/`）を作り、repo に入れる（手で直さない。作り直すのは `ci/gen.sh`）。
+
+| 操作 | 道 | 中身 |
+|---|---|---|
+| `GetHealth` | `GET /healthz` | 生きているか・版・今の時刻。資格は要らない |
+| `Check` | `POST /api/check` | 主体（`subject`）が区分（`area`）に関係（`relation`）を持つか（`allowed`） |
+| `CheckBatch` | `POST /api/check-batch` | 問いを 50 件まで 1 度に。答えは問いと同じ順で、項目ごとに `allowed` か `error` |
+
+- 資格は `Authorization: Bearer <使い手の鍵>`。無い・違う時は 401。資格の使い手のでない区分を訊くと 403（一括では、その項目の `error`）。
+- 判定のたびに OpenFGA に強い一貫で訊き、答えを覚えない。OpenFGA が答えない・混んでいる時は 503 で、`code` で分ける（`errors.unavailable`・`errors.overloaded`）。許さない（`allowed: false`）とは違い、判定できなかったことを言う。
+- 主体の形は `user:idp/<sub>` か `actor:<UUID>`、区分の名は `<使い手>/<組>/<区分>`。関係は `can_view`・`can_edit`・`can_manage` だけ（`viewer` などの元の関係は訊けない）。
+
+判定の道を server に付けるのは段 2。今の server は `/healthz` だけを答える。
