@@ -4,13 +4,15 @@ Apple Container（`container` CLI）で、release の image と、それが抱�
 
 > [!WARNING]
 > 3 つの container（`authzdesk.box`・`authzdesk-openfga.box`・`authzdesk-pg.box`）と volume（`authzdesk-data`・`authzdesk-pg-data`）を起こす・止める・消す・版を上げるのは、roster では **DevOps Engineer 担当だけ**がする（repo の `.claude/roles/config.jsonc` の `infra.authzdesk` は `tpm` で、`--name authzdesk.box`・`container stop authzdesk-openfga.box`・`-v authzdesk-pg-data` などに当たる命令は、ほかの担当には断られる）。ほかの担当は `roster ask devops` で頼む。
+>
+> 下の「起こす」の 2（OpenFGA の migrate）と 4（store と model を作る）と、model を替える `model write` は、宣言した名を `--name` にも `-v` にも書かないので guard に当たらない。それでも、共有の OpenFGA の表の形と model を変える手なので、**DevOps Engineer 担当だけが打つ**。
 
 | 物 | 値 |
 |---|---|
 | image | `ghcr.io/uraitakahito/authzdesk:v<version>`（release に digest がある。arm64。起こす時は digest で書く） |
 | container | `authzdesk.box`（`127.0.0.1:8805` → 中の 8080）・`authzdesk-openfga.box`（OpenFGA v1.10.2。publish しない）・`authzdesk-pg.box`（Postgres 17。publish しない） |
 | network | 兄弟と同じ default の network（自前の network は作らない）。名でつなぐ（Apple Container の DNS は、domain の付いた名（`.box` など）だけを答える） |
-| URL | 判定の API は `http://127.0.0.1:8805/api/check`。画面は host のブラウザから `http://127.0.0.1:8805/` |
+| URL | 判定の API は `http://127.0.0.1:8805/api/check`。画面は host のブラウザから `http://127.0.0.1:8805/`。使い手は host の process から `127.0.0.1:8805` に訊く（ほかの container の中から名で `authzdesk.box:8080` に訊く形は、守りの層の `Host` の決まりで 403 に断られる） |
 | data | volume `authzdesk-data`（`/data/authzdesk.db`: 使い手・組・区分・資格の hash・付け外しの記録・session）と、volume `authzdesk-pg-data`（OpenFGA の store・model・tuple） |
 | 記録 | `container logs authzdesk.box`（stdout だけ。起きた時の行・止める合図・守りが断った要求の行・付け外しと照らし直しの行。判定ごとの行は出さない） |
 
@@ -26,7 +28,7 @@ image に入っているのは、server の binary `/authzdesk-server`（ENTRYPO
 | `AUTHZDESK_DB` | 書かない（image の既定の `/data/authzdesk.db`。volume `authzdesk-data` を `/data` に付ける） |
 | `AUTHZDESK_OPENFGA_URL` | `http://authzdesk-openfga.box:8081`（OpenFGA の gRPC の口） |
 | `AUTHZDESK_OPENFGA_STORE_ID`・`AUTHZDESK_OPENFGA_MODEL_ID` | 下の「store と model を作る」で出た id |
-| `AUTHZDESK_OPENFGA_TOKEN` | OpenFGA の preshared key（OpenFGA に渡した物と同じ字） |
+| `AUTHZDESK_OPENFGA_TOKEN` | OpenFGA の preshared key（OpenFGA に渡した物と同じ字。下の `authzdesk.env` で渡す） |
 | `AUTHZDESK_OIDC_ISSUER` | `http://127.0.0.1:4566/us-east-1_43d2d07e0`（ブラウザが行く認可の道の頭で、token の `iss` と字で照らす値） |
 | `AUTHZDESK_OIDC_BACKCHANNEL` | `http://idp.capture-ledger:4566/us-east-1_43d2d07e0`（IdP の Floci の container の名。同じ default の network） |
 | `AUTHZDESK_OIDC_CLIENT_ID` | IdP に登録した authzdesk の client |
@@ -38,40 +40,60 @@ image に入っているのは、server の binary `/authzdesk-server`（ENTRYPO
 
 ## 起こす
 
-順は Postgres → OpenFGA の migrate → OpenFGA → store と model → authzdesk。`<pg の鍵>` と `<OpenFGA の鍵>` は、起こす人が作る乱数の字（環境だけに置き、repo にも結果のページにも書かない）。
+順は Postgres → OpenFGA の migrate → OpenFGA → store と model → authzdesk。`<pg の鍵>` と `<OpenFGA の鍵>` は、起こす人が作る乱数の字。命令の引数（`-e NAME=<鍵>`）には書かない（shell の履歴と process の一覧に残る）。repo の外の、起こす人だけが読める file に置き、`--env-file` で渡す（repo にも結果のページにも書かない）。
 
 ```sh
-# 1. Postgres 17（publish しない）
+# 0. 鍵の file（repo の外。起こす人だけが読める）
+mkdir -p -m 700 ~/.config/authzdesk
+umask 077
+cat > ~/.config/authzdesk/pg.env <<'EOF'
+POSTGRES_PASSWORD=<pg の鍵>
+EOF
+cat > ~/.config/authzdesk/openfga.env <<'EOF'
+OPENFGA_DATASTORE_URI=postgres://openfga:<pg の鍵>@authzdesk-pg.box:5432/openfga?sslmode=disable
+OPENFGA_AUTHN_PRESHARED_KEYS=<OpenFGA の鍵>
+EOF
+cat > ~/.config/authzdesk/fga.env <<'EOF'
+FGA_API_TOKEN=<OpenFGA の鍵>
+EOF
+cat > ~/.config/authzdesk/authzdesk.env <<'EOF'
+AUTHZDESK_OPENFGA_TOKEN=<OpenFGA の鍵>
+EOF
+
+# 1. Postgres 17（publish しない）。Apple Container の volume は ext4 で、根に lost+found が在り、初めの initdb は空でない
+#    置き場を断るので、PGDATA を 1 段下にする（兄弟の Postgres の container も同じ形）
 container run -d --name authzdesk-pg.box -v authzdesk-pg-data:/var/lib/postgresql/data \
-  -e POSTGRES_USER=openfga -e POSTGRES_PASSWORD=<pg の鍵> -e POSTGRES_DB=openfga \
-  postgres:17-alpine
+  -e PGDATA=/var/lib/postgresql/data/pgdata \
+  -e POSTGRES_USER=openfga -e POSTGRES_DB=openfga --env-file ~/.config/authzdesk/pg.env \
+  postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
 
-# 2. OpenFGA の migrate（使い捨て。表を作る・版を上げる）
-container run --rm openfga/openfga:v1.10.2@sha256:5f53b133cb310f9014c4f85b702ce488b8fbd625933b86de0c54365e9f5e9139 \
-  migrate --datastore-engine postgres \
-  --datastore-uri 'postgres://openfga:<pg の鍵>@authzdesk-pg.box:5432/openfga?sslmode=disable'
+# 2. OpenFGA の migrate（使い捨て。表を作る・版を上げる。datastore の URI は openfga.env の OPENFGA_DATASTORE_URI）
+container run --rm --env-file ~/.config/authzdesk/openfga.env \
+  openfga/openfga:v1.10.2@sha256:5f53b133cb310f9014c4f85b702ce488b8fbd625933b86de0c54365e9f5e9139 \
+  migrate --datastore-engine postgres
 
-# 3. OpenFGA v1.10.2（publish しない。preshared key を付ける）
-container run -d --name authzdesk-openfga.box \
-  -e OPENFGA_AUTHN_METHOD=preshared -e OPENFGA_AUTHN_PRESHARED_KEYS=<OpenFGA の鍵> \
+# 3. OpenFGA v1.10.2（publish しない。preshared key を付ける。鍵と datastore の URI は openfga.env）
+container run -d --name authzdesk-openfga.box -e OPENFGA_AUTHN_METHOD=preshared \
+  --env-file ~/.config/authzdesk/openfga.env \
   openfga/openfga:v1.10.2@sha256:5f53b133cb310f9014c4f85b702ce488b8fbd625933b86de0c54365e9f5e9139 \
   run --datastore-engine postgres \
-  --datastore-uri 'postgres://openfga:<pg の鍵>@authzdesk-pg.box:5432/openfga?sslmode=disable' \
   --playground-enabled=false --log-level warn \
   --datastore-max-open-conns 100 --datastore-max-idle-conns 100
 
 # 4. store と model（fga/model.fga）。OpenFGA は host に出さないので、OpenFGA の CLI も同じ network の container で打つ
-container run --rm -v "$PWD/fga:/fga:ro" openfga/cli:v0.8.2 \
-  store create --api-url http://authzdesk-openfga.box:8080 --api-token <OpenFGA の鍵> \
+#    （鍵は fga.env の FGA_API_TOKEN）
+container run --rm -v "$PWD/fga:/fga:ro" --env-file ~/.config/authzdesk/fga.env \
+  openfga/cli:v0.8.2@sha256:31a565d14d1c5ca8170d3a2225eb66517d9f490539967bcb3421613c5e2538a4 \
+  store create --api-url http://authzdesk-openfga.box:8080 \
   --name authzdesk --model /fga/model.fga
 # 出た JSON の .store.id と .model.authorization_model_id を、下の authzdesk.box の環境に書く
 
-# 5. authzdesk（release の digest で）
+# 5. authzdesk（release の digest で。OpenFGA の鍵は authzdesk.env）
 container image pull ghcr.io/uraitakahito/authzdesk@sha256:<digest>
 container run -d --name authzdesk.box -p 127.0.0.1:8805:8080 -v authzdesk-data:/data \
+  --env-file ~/.config/authzdesk/authzdesk.env \
   -e AUTHZDESK_OPENFGA_URL=http://authzdesk-openfga.box:8081 \
   -e AUTHZDESK_OPENFGA_STORE_ID=<store> -e AUTHZDESK_OPENFGA_MODEL_ID=<model> \
-  -e AUTHZDESK_OPENFGA_TOKEN=<OpenFGA の鍵> \
   -e AUTHZDESK_OIDC_ISSUER=http://127.0.0.1:4566/us-east-1_43d2d07e0 \
   -e AUTHZDESK_OIDC_BACKCHANNEL=http://idp.capture-ledger:4566/us-east-1_43d2d07e0 \
   -e AUTHZDESK_OIDC_CLIENT_ID=<client> \
@@ -81,8 +103,10 @@ container run -d --name authzdesk.box -p 127.0.0.1:8805:8080 -v authzdesk-data:/
 ```
 
 - OpenFGA の形は、段 1c で一番速かった物（[速さの測り](bench.md)。問いごとの log を止め、DB の接続を 100 に）。check の cache は既定（無効）のまま（authzdesk は毎回 `HIGHER_CONSISTENCY` で訊くので、cache を有効にしても効かない）。
+- image の digest は、tag の manifest list の物（Docker Hub の `hub.docker.com/v2/repositories/<repo>/tags/<tag>` の `digest`。2026-11-29 に引いた。arm64 を含む。同じ引き方で、openfga/openfga:v1.10.2 は CI が固めた digest と合った）。版を上げる時は、digest も引き直す。
+- **openfga/cli の container の入口は確かめていない**。4 は、image の入口が `fga` で、引数が `store create` から始まる形で書いた。起こす時に、まず `container run --rm openfga/cli:v0.8.2@sha256:… --version` が fga の版を出すかを見る。出なければ（入口が `fga` でなければ）、引数の頭に `fga` を足す（`… fga store create …`）。
 - authzdesk は、起きる時に OpenFGA の model が在るかを見る（10 秒の内に読めなければ、訳「OpenFGA の model を…」を出して起きない）。OpenFGA より先に起こすと起きないので、3 と 4 の後に起こす。
-- model を替えた時は、4 と同じ CLI の container で `model write --store-id <store> --file /fga/model.fga` を打って新しい model を書き、出た id で authzdesk.box を起こし直す（環境を替えるので、止めて消し、5 の `container run` を打ち直す。volume はそのまま）。
+- model を替えた時は、4 と同じ CLI の container（`--env-file`・`--api-url` も同じ）で `model write --store-id <store> --file /fga/model.fga` を打って新しい model を書き、出た id で authzdesk.box を起こし直す（環境を替えるので、止めて消し、5 の `container run` を打ち直す。volume はそのまま）。
 
 > [!WARNING]
 > `-p` には必ず `127.0.0.1:` を書く。`-p 8805:8080` と書くと LAN に開く。OpenFGA と Postgres には `-p` を書かない。

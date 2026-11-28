@@ -96,18 +96,42 @@ jobs:
         run: |
           echo "$WANT  out/image.tar.gz" | sha256sum -c -
           gunzip -c out/image.tar.gz | docker load
-      - name: ghcr.io に置く（同じ tag がもうあれば置かない）
+      # 同じ tag がもう在る時: 確かめた image と同じ物なら、push だけを飛ばして先へ進む（push の後の step が落ちた回を、
+      # 流し直して終えられるように）。違う物なら止める（同じ tag を置き直さない。版を上げて出し直す）。
+      # 同じかは、image の config の digest（中身で決まる。確かめた file の manifest.json と、置いてある manifest の .config.digest）で見る。
+      # 在るかを訊いて「無い」（manifest unknown）のほかの誤り（つなぎ・認証）が返った時は、無いと見なさずに止める。
+      - name: ghcr.io に置く（同じ tag が在れば、同じ image の時だけ先へ進む）
         id: push
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           echo "$GITHUB_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          if docker manifest inspect "$IMAGE:$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            echo "$IMAGE:$GITHUB_REF_NAME は、もうある。同じ tag を置き直さない（版を上げて出し直す）" >&2
+          want=$(gunzip -c out/image.tar.gz | tar -xO manifest.json | jq -r '.[0].Config' | sed -E 's#^blobs/sha256/##; s#\.json$##')
+          [[ "$want" =~ ^[0-9a-f]{64}$ ]] || { echo "確かめた image の config の digest が読めない: $want" >&2; exit 1; }
+          status=0
+          docker manifest inspect "$IMAGE:$GITHUB_REF_NAME" >"$RUNNER_TEMP/remote.json" 2>"$RUNNER_TEMP/remote.err" || status=$?
+          if [ "$status" -eq 0 ]; then
+            # 置いてある物が index（docker の containerd の置き場で push した形）なら、arm64 の manifest 1 つを引き直す。
+            if jq -e 'has("manifests")' "$RUNNER_TEMP/remote.json" >/dev/null; then
+              inner=$(jq -r '[.manifests[] | select(.platform.architecture == "arm64")] | if length == 1 then .[0].digest else "" end' "$RUNNER_TEMP/remote.json")
+              [ -n "$inner" ] || { echo "$IMAGE:$GITHUB_REF_NAME の index に、arm64 の manifest が 1 つに決まらない" >&2; exit 1; }
+              docker manifest inspect "$IMAGE@$inner" >"$RUNNER_TEMP/remote.json"
+            fi
+            got=$(jq -r '.config.digest // empty' "$RUNNER_TEMP/remote.json")
+            if [ "$got" != "sha256:$want" ]; then
+              echo "$IMAGE:$GITHUB_REF_NAME は、もうあり、確かめた image と違う（置いてある config ${got:-（読めない）}・確かめた物 sha256:$want）。同じ tag を置き直さない（版を上げて出し直す）" >&2
+              exit 1
+            fi
+            echo "$IMAGE:$GITHUB_REF_NAME は、確かめた image と同じ物がもうある。push を飛ばして先へ進む"
+            docker pull "$IMAGE:$GITHUB_REF_NAME"
+          elif grep -qiE 'manifest unknown|no such manifest' "$RUNNER_TEMP/remote.err"; then
+            docker tag authzdesk:release "$IMAGE:$GITHUB_REF_NAME"
+            docker push "$IMAGE:$GITHUB_REF_NAME"
+          else
+            cat "$RUNNER_TEMP/remote.err" >&2
+            echo "$IMAGE:$GITHUB_REF_NAME が在るかを確かめられない（無いとは見なさない）" >&2
             exit 1
           fi
-          docker tag authzdesk:release "$IMAGE:$GITHUB_REF_NAME"
-          docker push "$IMAGE:$GITHUB_REF_NAME"
           digest=$(docker inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$IMAGE:$GITHUB_REF_NAME" | grep -m1 "^$IMAGE@" | cut -d@ -f2)
           test -n "$digest"
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
