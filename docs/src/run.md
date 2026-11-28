@@ -46,19 +46,14 @@ image に入っているのは、server の binary `/authzdesk-server`（ENTRYPO
 # 0. 鍵の file（repo の外。起こす人だけが読める）
 mkdir -p -m 700 ~/.config/authzdesk
 umask 077
-cat > ~/.config/authzdesk/pg.env <<'EOF'
-POSTGRES_PASSWORD=<pg の鍵>
-EOF
-cat > ~/.config/authzdesk/openfga.env <<'EOF'
-OPENFGA_DATASTORE_URI=postgres://openfga:<pg の鍵>@authzdesk-pg.box:5432/openfga?sslmode=disable
-OPENFGA_AUTHN_PRESHARED_KEYS=<OpenFGA の鍵>
-EOF
-cat > ~/.config/authzdesk/fga.env <<'EOF'
-FGA_API_TOKEN=<OpenFGA の鍵>
-EOF
-cat > ~/.config/authzdesk/authzdesk.env <<'EOF'
-AUTHZDESK_OPENFGA_TOKEN=<OpenFGA の鍵>
-EOF
+# 鍵は打つ時に字を見せない read -rs で受ける（here-document に字で書くと、shell の履歴に鍵が残る）。
+read -rs PG_KEY      # <pg の鍵> を打つ（字は出ない）
+read -rs FGA_KEY     # <OpenFGA の鍵> を打つ（字は出ない）
+printf 'POSTGRES_PASSWORD=%s\n' "$PG_KEY" > ~/.config/authzdesk/pg.env
+printf 'OPENFGA_DATASTORE_URI=postgres://openfga:%s@authzdesk-pg.box:5432/openfga?sslmode=disable\nOPENFGA_AUTHN_PRESHARED_KEYS=%s\n' "$PG_KEY" "$FGA_KEY" > ~/.config/authzdesk/openfga.env
+printf 'FGA_API_TOKEN=%s\n' "$FGA_KEY" > ~/.config/authzdesk/fga.env
+printf 'AUTHZDESK_OPENFGA_TOKEN=%s\n' "$FGA_KEY" > ~/.config/authzdesk/authzdesk.env
+unset PG_KEY FGA_KEY
 
 # 1. Postgres 17（publish しない）。Apple Container の volume は ext4 で、根に lost+found が在り、初めの initdb は空でない
 #    置き場を断るので、PGDATA を 1 段下にする（兄弟の Postgres の container も同じ形）
