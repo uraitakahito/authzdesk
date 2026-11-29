@@ -76,11 +76,12 @@ container run -d --name authzdesk-openfga.box -e OPENFGA_AUTHN_METHOD=preshared 
   --datastore-max-open-conns 100 --datastore-max-idle-conns 100
 
 # 4. store と model（fga/model.fga）。OpenFGA は host に出さないので、OpenFGA の CLI も同じ network の container で打つ
-#    （鍵は fga.env の FGA_API_TOKEN）
-container run --rm -v "$PWD/fga:/fga:ro" --env-file ~/.config/authzdesk/fga.env \
+#    （鍵は fga.env の FGA_API_TOKEN）。openfga/cli の image は scratch で、image に無い folder（/fga など）には
+#    Apple Container が -v を付けられない（mount failed with errno 20）。image に在る /tmp の下に付ける
+container run --rm -v "$PWD/fga:/tmp/fga:ro" --env-file ~/.config/authzdesk/fga.env \
   openfga/cli:v0.8.2@sha256:31a565d14d1c5ca8170d3a2225eb66517d9f490539967bcb3421613c5e2538a4 \
   store create --api-url http://authzdesk-openfga.box:8080 \
-  --name authzdesk --model /fga/model.fga
+  --name authzdesk --model /tmp/fga/model.fga
 # 出た JSON の .store.id と .model.authorization_model_id を、下の authzdesk.box の環境に書く
 
 # 5. authzdesk（release の digest で。OpenFGA の鍵は authzdesk.env）
@@ -99,9 +100,9 @@ container run -d --name authzdesk.box -p 127.0.0.1:8805:8080 -v authzdesk-data:/
 
 - OpenFGA の形は、段 1c で一番速かった物（[速さの測り](bench.md)。問いごとの log を止め、DB の接続を 100 に）。check の cache は既定（無効）のまま（authzdesk は毎回 `HIGHER_CONSISTENCY` で訊くので、cache を有効にしても効かない）。
 - image の digest は、tag の manifest list の物（Docker Hub の `hub.docker.com/v2/repositories/<repo>/tags/<tag>` の `digest`。2026-11-29 に引いた。arm64 を含む。同じ引き方で、openfga/openfga:v1.10.2 は CI が固めた digest と合った）。版を上げる時は、digest も引き直す。
-- **openfga/cli の container の入口は確かめていない**。4 は、image の入口が `fga` で、引数が `store create` から始まる形で書いた。起こす時に、まず `container run --rm openfga/cli:v0.8.2@sha256:… --version` が fga の版を出すかを見る。出なければ（入口が `fga` でなければ）、引数の頭に `fga` を足す（`… fga store create …`）。
+- openfga/cli の container の入口は `fga`（`container run --rm openfga/cli:v0.8.2@sha256:… --version` が `fga v0.8.2` を出す。2026-11-29 に DevOps Engineer 担当が確かめた）。だから 4 の引数は `store create` から始める。
 - authzdesk は、起きる時に OpenFGA の model が在るかを見る（10 秒の内に読めなければ、訳「OpenFGA の model を…」を出して起きない）。OpenFGA より先に起こすと起きないので、3 と 4 の後に起こす。
-- model を替えた時は、4 と同じ CLI の container（`--env-file`・`--api-url` も同じ）で `model write --store-id <store> --file /fga/model.fga` を打って新しい model を書き、出た id で authzdesk.box を起こし直す（環境を替えるので、止めて消し、5 の `container run` を打ち直す。volume はそのまま）。
+- model を替えた時は、4 と同じ CLI の container（`--env-file`・`--api-url` も同じ）で `model write --store-id <store> --file /tmp/fga/model.fga` を打って（4 と同じく `-v "$PWD/fga:/tmp/fga:ro"` で付ける）新しい model を書き、出た id で authzdesk.box を起こし直す（環境を替えるので、止めて消し、5 の `container run` を打ち直す。volume はそのまま）。
 
 > [!WARNING]
 > `-p` には必ず `127.0.0.1:` を書く。`-p 8805:8080` と書くと LAN に開く。OpenFGA と Postgres には `-p` を書かない。
@@ -136,12 +137,22 @@ container delete authzdesk.box
 
 ## 確かめる
 
-起こした後（版を上げた後も）に見る。DevOps Engineer 担当は、結果のページに、それぞれの結果を書く。CI の確かめ（`ci/smoke-image.sh`）は GitHub の docker で流れるので、Apple Container の名の引き方・volume の持ち主・Floci への口は、ここで初めて確かめる。
+起こした後（版を上げた後も）に見る。DevOps Engineer 担当は、結果のページに、それぞれの結果を書く。
+
+確かめには、確かめ専用の登録（使い手 `devops-smoke`・組 `devops-smoke/acme`（群 `idp:acme`）・区分 `devops-smoke/acme/check`・その鍵）を使う。v0.1.0 を起こした時に作り、Product Manager の決めで残してある（2026-11-29）。版を上げた後も、同じ登録で判定と区分の画面を見る（新しく作らない。Web Capture などの本当の使い手の登録には触らない）。CI の確かめ（`ci/smoke-image.sh`）は GitHub の docker で流れるので、Apple Container の名の引き方・volume の持ち主・Floci への口は、ここで初めて確かめる。
 
 1. `container list` で 3 つが `running`。
 2. `curl -s http://127.0.0.1:8805/healthz` が `{"status":"ok","version":"<version>","now":"…"}` を返す（`version` が起こした版。OpenFGA には訊かない）。
-3. 試しの鍵で判定が答える: 上の「登録する」で試しの使い手・組・区分・管理者と鍵を作り、`curl -s -X POST -H 'Authorization: Bearer <鍵>' -H 'Content-Type: application/json' --data '{"subject":"user:idp/<sub>","relation":"can_manage","area":"<区分>"}' http://127.0.0.1:8805/api/check` が `{"allowed":true}` を返す。
-4. `container stop authzdesk.box` と `container start authzdesk.box` の後も、3 の鍵で判定が答え、`container exec authzdesk.box /authzdesk key list <使い手>` に鍵が残る（DB が volume に在る）。
+3. 確かめ専用の鍵で判定が答える: 使い手 `devops-smoke` の鍵は、repo の外の、起こす人だけが読める file（`~/.config/authzdesk/devops-smoke.key`。`600`）に置く（初めの 1 度だけ、上の「登録する」の `key issue devops-smoke` で出し、出た字を `read -rs` で受けて書く。版を上げた後は新しく出さない）。鍵は命令の字に書かず、header の file で渡す:
+
+   ```sh
+   printf 'Authorization: Bearer %s\n' "$(cat ~/.config/authzdesk/devops-smoke.key)" > /tmp/authzdesk-smoke-auth && chmod 600 /tmp/authzdesk-smoke-auth
+   curl -s -X POST -H @/tmp/authzdesk-smoke-auth -H 'Content-Type: application/json' \
+     --data '{"subject":"user:idp/<管理者の sub>","relation":"can_manage","area":"devops-smoke/acme/check"}' \
+     http://127.0.0.1:8805/api/check    # {"allowed":true} を返す
+   rm /tmp/authzdesk-smoke-auth
+   ```
+4. `container stop authzdesk.box` と `container start authzdesk.box` の後も、3 の鍵で判定が答え、`container exec authzdesk.box /authzdesk key list devops-smoke` に鍵が残る（DB が volume に在る）。
 5. `curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' http://127.0.0.1:8805/auth/login` が `303` で、`Location` が `http://127.0.0.1:4566/` で始まる（ブラウザが行ける認可の道）。
 6. ブラウザでサインインし、区分の画面（`/area?name=<区分>`）で群の人の一覧が引ける（503 にならない。backchannel で IdP の `ListUsersInGroup` に届いている）。
 7. `lsof -nP -iTCP:8805 -sTCP:LISTEN` が `127.0.0.1:8805` だけを出す（`*:` で始まる行があれば LAN に開いている）。
