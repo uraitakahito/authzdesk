@@ -169,8 +169,12 @@ container exec authzdesk-bench-app /authzdesk app add webcapture --subjects peop
 chmod 600 "$key"
 [ "$(wc -l <"$key" | tr -d ' ')" = 1 ] || ng "鍵の file が 1 行でない"
 # 測る前に、鍵で 1 件だけ答えるかを見る（200 でなければ、測らずに止める。答えの本文も鍵も出さない）。
+# 鍵は命令の字に書かない（header の file で渡す。file は作業の folder の中で 600）。
+printf 'Authorization: Bearer %s\n' "$(cat "$key")" > "$work/app.auth"
+chmod 600 "$work/app.auth"
 code=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'content-type: application/json' \
-  -H "Authorization: Bearer $(cat "$key")" --data "$(head -1 "$work/through.jsonl")" http://127.0.0.1:18857/api/check)
+  -H @"$work/app.auth" --data "$(head -1 "$work/through.jsonl")" http://127.0.0.1:18857/api/check)
+rm -f "$work/app.auth"
 [ "$code" = 200 ] || ng "試しの判定が 200 でない（${code}）"
 
 # 6. 測る。次の回は INVALID と出す（数えない）: 200 でない答えがある・つなぎの誤りがある（oha の successRate が 1 でない。

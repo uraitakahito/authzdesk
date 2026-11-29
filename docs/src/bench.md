@@ -63,8 +63,8 @@ bench/through.sh <結果を置く folder>
 - OpenFGA には天井の測りと同じ data（組 100・区分 1,000・関係の組 9,300）を書く。authzdesk には、使い手 `webcapture`（`--subjects people`）と、その鍵だけを登録する（判定の API が要るのは資格だけで、区分の使い手は名の頭で決まる）。鍵は回ごとに使い捨ての DB で出し、作業の folder の file（`600`）にだけ置く（画面にも `summary.txt` にも出さない）。サインインの設定は渡さない（画面は出さない）。
 - 本文は `/api/check` の形（`{"subject":"user:idp/…","relation":"can_view|can_edit|can_manage","area":"webcapture/t###/a#"}`）で 2 万行。問いの並びは天井の測りと同じ（`bench/seed.py --through`）。
 - 2 つの組で、同じ回を流す（並び 1・50・200、目当ての形（並び 50・1,000 件/秒を一定に）、1,000・5,000・10,000 件/秒を一定に（並び 200）。1 回 20 秒）:
-  - **②**（`net-*`）: 同じ network の Linux の container の oha から、authzdesk の container に直に投げる（host の中継を通さない。`Host: 127.0.0.1` を付ける）。天井の数との差が、authzdesk が足した分。
-  - **③**（`host-*`）: host の oha（macOS の物。版と digest を固める）から `127.0.0.1:18857` に投げる。使い手から見た往復で、②との差が host の中継の分。
+  - **②**（`net-*`）: 同じ network の Linux の container の oha から、authzdesk の container に直に投げる（host の中継を通さない。`Host: 127.0.0.1` を付ける）。同じ条件で取った天井の数と比べれば、authzdesk が足した分の見当になる（下の「読み方」）。
+  - **③**（`host-*`）: host の oha（macOS の物。版と digest を固める）から `127.0.0.1:18857` に投げる。使い手から見た往復（目当て ⑩ はこれで決める）。
 - 最後に、目当て ⑩ を ③ の `host-q1000c50` で決めて `PASS` か `FAIL` を出す（990 件/秒以上・答えがみな 200・つなぎの誤りが無い・p99 20 ms 以下。`FAIL` の時も数を出す）。
 - `INVALID` の決まり・前の回の残りで止まること・`-c`・`-m` を環境変数で替えられること（authzdesk は `APP_CPUS`・`APP_MEM`。既定 4 CPU・1 GB）は、天井の測りと同じ。口は host の `127.0.0.1` の 18851（OpenFGA。seed に使う）と 18857（authzdesk）。
 
@@ -87,4 +87,5 @@ bench/through.sh <結果を置く folder>
 - 回ごとの load average は、測りの途中で 12〜17 まで上がった（②の並び 200 から）。③ の数は、その上がった中で取れた。
 - **並び 200 を host から投げると、Apple の container の publish した口（`127.0.0.1:18857`）で、接続を切られる誤り（`Connection reset by peer` など）が出る**。② の同じ並びでは出ないので、authzdesk でなく、host の口の中継の限りと見る。今の使い手（capture-ledger）の並びは数件で、目当ても並び 50 なので届かない。並びの多い使い手を host から足す時は、ここを測り直す。
 - ③ の並び 200・1,000 件/秒で p99 が 1 秒を越えた（p50 は 1.6 ms）。同じ形の ② は 7.3 ms なので、これも host の口の中継で、待たされた接続が少しあった形と見る（並び 200 の時だけ。目当ての並び 50 では 4.5 ms）。
-- 天井（OpenFGA だけ・段 1c の t5）と比べると、② の並び 50 は 9,483 → 8,366 件/秒で、authzdesk が足した手間はおよそ 1 割。
+- **読み方の限り**: ② と ③ は、それぞれ別の container・別の道具（Linux の oha と macOS の oha）で投げ、同じ回でも load average が違う時に取れた。だから、② と ③ の差を「host の中継の分」とは読めない（目当ての形では、③ の p99 4.5 ms が ② の 13.2 ms より速い）。同じく、② の並び 50 の 8,366 件/秒と、段 1c の天井（t5 の 9,483 件/秒）は、別の日の別の load の数なので、その比から authzdesk の手間の割合は言えない。天井を同じ窓で script で取り直す約束（上の「OpenFGA の天井を測る」）は、まだ済んでいない。次に測る時は、同じ窓で ceiling.sh と through.sh を続けて流して比べる。
+- 目当て ⑩ の判定は、この限りに依らない（③ の目当ての形で、p99 4.5 ms が 20 ms の内。② の同じ形も 13.2 ms で内）。
