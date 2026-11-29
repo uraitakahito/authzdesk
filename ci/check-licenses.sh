@@ -4,6 +4,10 @@
 #   2. 型どおりの文の節（crate が LICENSE の file を持たず、cargo-about が SPDX の文で埋めた節。about.hbs が
 #      「NOTE: generic license text.」の行を付ける）に載る crate が、みな authors を持つか、
 #      third-party-holders.txt に著作権の行が在る（無いと、著作権の主の記しが一覧から落ちる）
+#      見分けは cargo-about の節のまとまり方に頼る: 節は、許しと字が同じ crate の集まりで、source_path は最初に入った crate の物。
+#      型の字と同じ字の file を持つ crate と混ざると、file の無い crate の節に NOTE が付かないことがあるが、それは
+#      主の行を持たない許し（Apache-2.0 の本文・Unicode-3.0・BlueOak-1.0.0 など）の時だけで、MIT・BSD-3-Clause・Zlib の主の
+#      行の落ちは見逃さない。逆に NOTE の節に file を持つ crate が混ざると、authors の無い crate で落ちる（止まりすぎの側）。
 # 落ちたら: その crate の LICENSE の file が crate の中に在れば about.toml に clarify を足し、
 # 無ければ upstream の LICENSE の著作権の行を licenses/third-party-holders.txt に足す。
 # 使い方: ci/check-licenses.sh <licenses の folder>

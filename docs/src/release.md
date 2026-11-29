@@ -44,7 +44,7 @@ image は外に出す物なので、入ってよい物を決めてあり、CI（
 | 動くか | 本物の OpenFGA v1.10.2（digest で固定・memory）と同じ network で起き、`/healthz` に答え、外の Host を 403・鍵の無い判定を 401 で断り、container の中の命令で登録して出した鍵で判定が `{"allowed":true}` を返し、止める合図で 0 で終わり、同じ volume の新しい container でも鍵と登録が残り、無い model を指すと「OpenFGA の model を…」を出して起きない | `ci/smoke-image.sh <image>` |
 
 - 許しの文の一覧は、build の段で `cargo about generate --frozen --fail` が作る（cargo-about は release の binary を digest で確かめて取る）。minicbor（BlueOak-1.0.0。`deny.toml`）など、配る時に許しの文を残すことを求める crate の文も、ここに入る。許しの式を読めない crate・`about.toml` の clarify の checksum と違う file があれば、build が落ちる。`ci/check-licenses.sh` が落ちたら、その crate の LICENSE の file が crate の中に在れば `about.toml` に clarify を足し、無ければ upstream の LICENSE の著作権の行を `licenses/third-party-holders.txt` に足す。`deny.toml` に許しを足したら、`about.toml` の `accepted` にも足す。
-- build の段の image（`rust:…-alpine` の digest）や Rust の版を替える時は、static に入る musl の版も見て、替わっていれば `licenses/musl-COPYRIGHT` をその版の COPYRIGHT に替える（今は 1.2.5。Rust の self-contained の musl が link される）。
+- static に入る musl libc は、Rust の self-contained の musl（Rust の版で決まる。Rust の source の `src/ci/docker/scripts/musl.sh` の `MUSL=`。今は 1.2.5）で、build の段の image（Alpine）の musl は link されない。Rust の版（`rust-toolchain.toml` と build の段の image）を替える時は、その版の `musl.sh` を見るか、build の段で `cargo rustc --release --locked … -- --print link-args` を 1 度流して `crt1.o`・`-lc` が `…/lib/self-contained/` から来るのを見て、版が替わっていれば `licenses/musl-COPYRIGHT` をその版の COPYRIGHT に替える。
 - build に秘密は要らない。`Containerfile` に `ARG` を書かず、`--build-arg`・`--secret` を使わない。label は、release の workflow が `--label` で付ける 3 つだけ。
 - 出どころの記録（provenance・SBOM）は付けない。付ける時は、中身を見てから。
 - release の workflow は、確かめる job（書き込みの権限が無い）と、置く job（`packages: write`・`contents: write`）に分かれている。置く job は、確かめた image の file を受け取り、checksum を見てから、そのまま置く。
