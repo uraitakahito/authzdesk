@@ -76,11 +76,12 @@ container run -d --name authzdesk-openfga.box -e OPENFGA_AUTHN_METHOD=preshared 
   --datastore-max-open-conns 100 --datastore-max-idle-conns 100
 
 # 4. store と model（fga/model.fga）。OpenFGA は host に出さないので、OpenFGA の CLI も同じ network の container で打つ
-#    （鍵は fga.env の FGA_API_TOKEN）
-container run --rm -v "$PWD/fga:/fga:ro" --env-file ~/.config/authzdesk/fga.env \
+#    （鍵は fga.env の FGA_API_TOKEN）。openfga/cli の image は scratch で、image に無い folder（/fga など）には
+#    Apple Container が -v を付けられない（mount failed with errno 20）。image に在る /tmp の下に付ける
+container run --rm -v "$PWD/fga:/tmp/fga:ro" --env-file ~/.config/authzdesk/fga.env \
   openfga/cli:v0.8.2@sha256:31a565d14d1c5ca8170d3a2225eb66517d9f490539967bcb3421613c5e2538a4 \
   store create --api-url http://authzdesk-openfga.box:8080 \
-  --name authzdesk --model /fga/model.fga
+  --name authzdesk --model /tmp/fga/model.fga
 # 出た JSON の .store.id と .model.authorization_model_id を、下の authzdesk.box の環境に書く
 
 # 5. authzdesk（release の digest で。OpenFGA の鍵は authzdesk.env）
@@ -99,9 +100,9 @@ container run -d --name authzdesk.box -p 127.0.0.1:8805:8080 -v authzdesk-data:/
 
 - OpenFGA の形は、段 1c で一番速かった物（[速さの測り](bench.md)。問いごとの log を止め、DB の接続を 100 に）。check の cache は既定（無効）のまま（authzdesk は毎回 `HIGHER_CONSISTENCY` で訊くので、cache を有効にしても効かない）。
 - image の digest は、tag の manifest list の物（Docker Hub の `hub.docker.com/v2/repositories/<repo>/tags/<tag>` の `digest`。2026-11-29 に引いた。arm64 を含む。同じ引き方で、openfga/openfga:v1.10.2 は CI が固めた digest と合った）。版を上げる時は、digest も引き直す。
-- **openfga/cli の container の入口は確かめていない**。4 は、image の入口が `fga` で、引数が `store create` から始まる形で書いた。起こす時に、まず `container run --rm openfga/cli:v0.8.2@sha256:… --version` が fga の版を出すかを見る。出なければ（入口が `fga` でなければ）、引数の頭に `fga` を足す（`… fga store create …`）。
+- openfga/cli の container の入口は `fga`（`container run --rm openfga/cli:v0.8.2@sha256:… --version` が `fga v0.8.2` を出す。2026-11-29 に DevOps Engineer 担当が確かめた）。だから 4 の引数は `store create` から始める。
 - authzdesk は、起きる時に OpenFGA の model が在るかを見る（10 秒の内に読めなければ、訳「OpenFGA の model を…」を出して起きない）。OpenFGA より先に起こすと起きないので、3 と 4 の後に起こす。
-- model を替えた時は、4 と同じ CLI の container（`--env-file`・`--api-url` も同じ）で `model write --store-id <store> --file /fga/model.fga` を打って新しい model を書き、出た id で authzdesk.box を起こし直す（環境を替えるので、止めて消し、5 の `container run` を打ち直す。volume はそのまま）。
+- model を替えた時は、4 と同じ CLI の container（`--env-file`・`--api-url` も同じ）で `model write --store-id <store> --file /tmp/fga/model.fga` を打って（4 と同じく `-v "$PWD/fga:/tmp/fga:ro"` で付ける）新しい model を書き、出た id で authzdesk.box を起こし直す（環境を替えるので、止めて消し、5 の `container run` を打ち直す。volume はそのまま）。
 
 > [!WARNING]
 > `-p` には必ず `127.0.0.1:` を書く。`-p 8805:8080` と書くと LAN に開く。OpenFGA と Postgres には `-p` を書かない。
