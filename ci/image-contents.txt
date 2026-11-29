@@ -3,4 +3,8 @@ f ./authzdesk-server
 d ./data
 d ./licenses
 f ./licenses/authzdesk-LICENSE
-f ./licenses/minicbor-LICENSE.md
+f ./licenses/authzdesk-server.third-party.txt
+f ./licenses/authzdesk.third-party.txt
+f ./licenses/musl-COPYRIGHT
+f ./licenses/rust-std-COPYRIGHT.html
+f ./licenses/third-party-holders.txt

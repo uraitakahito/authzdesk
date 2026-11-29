@@ -1,0 +1,43 @@
+# cargo-about（第三者の許しの文の一覧を作る道具）の設定。image の build の段（Containerfile）が、
+# about.hbs の形で、binary ごとに /licenses/authzdesk-server.third-party.txt（server）と
+# /licenses/authzdesk.third-party.txt（登録の命令）を作る。
+# accepted は deny.toml の allow と exceptions の許しを、同じ並び（MIT を先）で書く。片方を変えたら、もう片方も変える
+# （deny.toml に足して、ここに足し忘れると、image の build が --fail で落ちる）。
+accepted = ["MIT", "Apache-2.0", "Unicode-3.0", "BSD-3-Clause", "Zlib", "BlueOak-1.0.0"]
+targets = ["aarch64-unknown-linux-musl", "x86_64-unknown-linux-musl"]
+# build・dev の依存は binary に入らない。publish = false の crate（自分の物）も載せない。
+ignore-build-dependencies = true
+ignore-dev-dependencies = true
+private = { ignore = true }
+
+# LICENSE の file を持つが、cargo-about が読み当てられない crate。file と checksum を名指す
+# （file が変われば --fail で落ちる。版上げで落ちたら、新しい file を見て checksum を替える）。
+# file も authors も無い crate は licenses/third-party-holders.txt に書く（ci/check-licenses.sh が見る）。
+[libm.clarify]
+license = "MIT"
+[[libm.clarify.files]]
+path = "LICENSE.txt"
+license = "MIT"
+checksum = "3823dda7cf046602f4b4e77ec8e227863dc4736037cc85bb33d9f19febe16bb7"
+
+[async-stream.clarify]
+license = "MIT"
+[[async-stream.clarify.files]]
+path = "LICENSE"
+license = "MIT"
+checksum = "157d381f6304eba77459fc10dfb5b1b22fc0d04e384a32865f32d8e67a34c0eb"
+
+[async-stream-impl.clarify]
+license = "MIT"
+[[async-stream-impl.clarify.files]]
+path = "LICENSE"
+license = "MIT"
+checksum = "157d381f6304eba77459fc10dfb5b1b22fc0d04e384a32865f32d8e67a34c0eb"
+
+# LICENSE.txt に MIT と Apache-2.0 を続けて書く（頭に著作権の行）。MIT の方を選ぶ。
+[chrono.clarify]
+license = "MIT OR Apache-2.0"
+[[chrono.clarify.files]]
+path = "LICENSE.txt"
+license = "MIT"
+checksum = "946c9835d8034d24404f8cfec5f4654cee5dad17e944afc3d06d742cf2882831"

@@ -4,20 +4,36 @@
 # 登録の命令は crates/cli（package authzdesk-cli・binary authzdesk）。image の中の path は /authzdesk（container の中で打つ）。
 # build の段の Rust の版は rust-toolchain.toml と合わせる（合わないと、build の中で別の版を取りに行く）。
 FROM docker.io/library/rust:1.100.0-alpine@sha256:8d0e82abfdf9a38071e07cabc5afba4ddbe077631a80e4e742a760c38beadc33 AS build
-RUN apk add --no-cache musl-dev
+RUN apk add --no-cache musl-dev curl
+# cargo-about（第三者の許しの文の一覧を作る道具）の release の binary。digest を確かめてから置く。
+# 版を上げる時は、版と 2 つの digest（release の *.sha256 の字）を一緒に替える。
+RUN set -eu; arch="$(uname -m)"; \
+    case "$arch" in \
+      aarch64) sum=eb4d9ff6ebd2518152a8308729431a04b3836e71d2bd5ead7aea69f91a71162e ;; \
+      x86_64) sum=3ad1e94ea1e63d69d1961f4fb15ccbbe9575d906111f96d2cb4dce6df48f71b4 ;; \
+      *) echo "cargo-about の digest が無い arch: $arch" >&2; exit 1 ;; \
+    esac; \
+    name="cargo-about-0.9.3-$arch-unknown-linux-musl"; \
+    curl -fsSLo /tmp/cargo-about.tar.gz "https://github.com/EmbarkStudios/cargo-about/releases/download/0.9.3/$name.tar.gz"; \
+    echo "$sum  /tmp/cargo-about.tar.gz" | sha256sum -c -; \
+    tar -xzf /tmp/cargo-about.tar.gz -C /usr/local/bin --strip-components=1 "$name/cargo-about"; \
+    rm /tmp/cargo-about.tar.gz
 WORKDIR /src
 COPY . .
 RUN cargo build --release --locked -p authzdesk-server -p authzdesk-cli
-# DB の置き場（動かす時に volume を付ける。castlist と同じ）と、許しの文。
-# minicbor（BlueOak-1.0.0。deny.toml）は「許しの文を残す」ことを求めるので、build が使った版の LICENSE.md を
-# cargo の registry から写す（1 つに決まらなければ止める）。authzdesk 自身の LICENSE も一緒に置く。
-RUN set -eu; \
-    found=$(find "${CARGO_HOME:?}/registry/src" -path '*/minicbor-[0-9]*/LICENSE.md'); \
-    count=$(printf '%s\n' "$found" | grep -c .) || true; \
-    if [ "$count" -ne 1 ]; then echo "minicbor の LICENSE.md が 1 つに決まらない（${count} 個）: $found" >&2; exit 1; fi; \
-    mkdir /data /licenses; \
-    cp "$found" /licenses/minicbor-LICENSE.md; \
-    cp LICENSE /licenses/authzdesk-LICENSE
+# DB の置き場（動かす時に volume を付ける。castlist と同じ）と、許しの文: 第三者の crate の一覧（cargo-about。
+# about.toml・about.hbs。binary ごとに 1 つ。minicbor の BlueOak-1.0.0 の文も入る）・Rust の std とその依存（toolchain が持つ
+# COPYRIGHT-library.html）・static に入る musl libc（licenses/musl-COPYRIGHT）・LICENSE も authors も持たない
+# crate の著作権の行（licenses/third-party-holders.txt）・authzdesk 自身の LICENSE。
+# --frozen（offline）にするため、先に cargo fetch で全ての target の crate を取る。
+RUN cargo fetch --locked && mkdir /data /licenses \
+ && cargo about generate --frozen --fail -m crates/server/Cargo.toml \
+      -o /licenses/authzdesk-server.third-party.txt about.hbs \
+ && cargo about generate --frozen --fail -m crates/cli/Cargo.toml \
+      -o /licenses/authzdesk.third-party.txt about.hbs \
+ && cp "$(rustc --print sysroot)/share/doc/rust/COPYRIGHT-library.html" /licenses/rust-std-COPYRIGHT.html \
+ && cp licenses/musl-COPYRIGHT licenses/third-party-holders.txt /licenses/ \
+ && cp LICENSE /licenses/authzdesk-LICENSE
 
 FROM scratch
 COPY --from=build /src/target/release/authzdesk-server /authzdesk-server

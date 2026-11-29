@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # 出す image に、入ってよい物だけが入っているかを見る。1 つでも違えば exit 1（release は push しない）。
-#   1. 中身の一覧: layer を取り出し、file の一覧が ci/image-contents.txt と同じ（binary 2 つ・空の /data・/licenses）
+#   1. 中身の一覧: layer を取り出し、file の一覧が ci/image-contents.txt と同じ（binary 2 つ・空の /data・/licenses）。
+#      /licenses の許しの文の一覧は ci/check-licenses.sh が見る（著作権の主の記しが落ちた crate が無いか）
 #   2. 設定: 環境変数・label・Entrypoint・port・volume・user が、下の決まりと同じ
 #   3. 秘密の走査: source（gitleaks）
 # 使い方: ci/check-image.sh <image> [source の folder（既定は repo の一番上）]
@@ -45,6 +46,7 @@ say '```'
 say "$(cat "$work/contents.txt")"
 say '```'
 diff -u "$here/image-contents.txt" "$work/contents.txt" || ng "中身が ci/image-contents.txt と違う"
+"$here/check-licenses.sh" "$work/rootfs/licenses" || ng "許しの文の一覧の確かめに落ちた"
 # DB の置き場は空で出す（build の中で作った DB などを持ち出さない）。
 if [ -d "$work/rootfs/data" ] && [ -n "$(ls -A "$work/rootfs/data")" ]; then
   ng "/data が空でない"
