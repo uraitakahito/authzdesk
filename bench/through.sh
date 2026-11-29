@@ -171,7 +171,7 @@ chmod 600 "$key"
 # 測る前に、鍵で 1 件だけ答えるかを見る（200 でなければ、測らずに止める。答えの本文も鍵も出さない）。
 code=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'content-type: application/json' \
   -H "Authorization: Bearer $(cat "$key")" --data "$(head -1 "$work/through.jsonl")" http://127.0.0.1:18857/api/check)
-[ "$code" = 200 ] || ng "試しの判定が 200 でない（$code）"
+[ "$code" = 200 ] || ng "試しの判定が 200 でない（${code}）"
 
 # 6. 測る。次の回は INVALID と出す（数えない）: 200 でない答えがある・つなぎの誤りがある（oha の successRate が 1 でない。
 # oha は -z の終わりで切った「aborted due to deadline」を、成功の率から除いてある）。回ごとに、始めと終わりの load average も出す。
@@ -235,7 +235,7 @@ digest_of() {
 {
   echo "authzdesk -c $APP_CPUS -m ${APP_MEM}・OpenFGA -c $FGA_CPUS -m ${FGA_MEM}・Postgres -c $PG_CPUS -m ${PG_MEM}・oha（②）-c $OHA_CPUS -m ${OHA_MEM}・1 回 ${SECONDS_PER_RUN} 秒"
   for image in "$APP_IMAGE" "$OPENFGA_IMAGE" "$POSTGRES_IMAGE"; do echo "image $image: $(digest_of "$image")"; done
-  echo "oha $OHA_VERSION: linux sha256:$OHA_LINUX_SHA256・macos sha256:$OHA_MACOS_SHA256"
+  echo "oha $OHA_VERSION: linux sha256:${OHA_LINUX_SHA256}・macos sha256:$OHA_MACOS_SHA256"
   echo "始めた時の load average: $(load)"
 } >"$work/summary.txt"
 cat "$work/summary.txt"
