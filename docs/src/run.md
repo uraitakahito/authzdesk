@@ -137,7 +137,9 @@ container delete authzdesk.box
 
 ## 確かめる
 
-起こした後（版を上げた後も）に見る。DevOps Engineer 担当は、結果のページに、それぞれの結果を書く。CI の確かめ（`ci/smoke-image.sh`）は GitHub の docker で流れるので、Apple Container の名の引き方・volume の持ち主・Floci への口は、ここで初めて確かめる。
+起こした後（版を上げた後も）に見る。DevOps Engineer 担当は、結果のページに、それぞれの結果を書く。
+
+確かめには、確かめ専用の登録（使い手 `devops-smoke`・組 `devops-smoke/acme`（群 `idp:acme`）・区分 `devops-smoke/acme/check`・その鍵）を使う。v0.1.0 を起こした時に作り、Product Manager の決めで残してある（2026-11-29）。版を上げた後も、同じ登録で判定と区分の画面を見る（新しく作らない。Web Capture などの本当の使い手の登録には触らない）。CI の確かめ（`ci/smoke-image.sh`）は GitHub の docker で流れるので、Apple Container の名の引き方・volume の持ち主・Floci への口は、ここで初めて確かめる。
 
 1. `container list` で 3 つが `running`。
 2. `curl -s http://127.0.0.1:8805/healthz` が `{"status":"ok","version":"<version>","now":"…"}` を返す（`version` が起こした版。OpenFGA には訊かない）。
