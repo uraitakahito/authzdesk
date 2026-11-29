@@ -16,7 +16,7 @@ Apple Container（`container` CLI）で、release の image と、それが抱�
 | data | volume `authzdesk-data`（`/data/authzdesk.db`: 使い手・組・区分・資格の hash・付け外しの記録・session）と、volume `authzdesk-pg-data`（OpenFGA の store・model・tuple） |
 | 記録 | `container logs authzdesk.box`（stdout だけ。起きた時の行・止める合図・守りが断った要求の行・付け外しと照らし直しの行。判定ごとの行は出さない） |
 
-image に入っているのは、server の binary `/authzdesk-server`（ENTRYPOINT）・登録の命令の binary `/authzdesk`・空の `/data`・許しの文の `/licenses/`（authzdesk の LICENSE と minicbor の LICENSE.md）だけ。秘密は image に入れない（OpenFGA の鍵は、起こす時の環境で渡す）。
+image に入っているのは、server の binary `/authzdesk-server`（ENTRYPOINT）・登録の命令の binary `/authzdesk`・空の `/data`・許しの文の `/licenses/`（第三者の crate の一覧・Rust の std と musl libc の文・authzdesk の LICENSE。[release を出す](release.md) の「image に入る物」）だけ。秘密は image に入れない（OpenFGA の鍵は、起こす時の環境で渡す）。
 
 ## 設定
 

@@ -8,7 +8,11 @@
 !Cargo.lock
 !clippy.toml
 !rust-toolchain.toml
-# /licenses/authzdesk-LICENSE に写す。
+# 許しの文（image の /licenses）を作る物: cargo-about の設定と形・musl と著作権の行の file・authzdesk の LICENSE
+# （/licenses/authzdesk-LICENSE に写す）。
+!about.toml
+!about.hbs
+!licenses
 !LICENSE
 **/*.db
 **/*.db-shm
