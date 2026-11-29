@@ -3,7 +3,7 @@
 authzdesk は判定のたびに OpenFGA に訊き、答えを覚えない（R1）。だから、判定の速さの上限は OpenFGA で決まる。速さは 2 か所で測る:
 
 1. **OpenFGA の天井**（段 1c）: authzdesk を通さず、OpenFGA の check だけ。手順は `bench/ceiling.sh`。
-2. **authzdesk の通し**（段 6）: authzdesk の `/api/check` と、使い手から見た往復。手順は段 6 で足す。
+2. **authzdesk の通し**（段 6）: authzdesk の `/api/check` と、使い手から見た往復。手順は `bench/through.sh`。
 
 どちらも CI では測らない（共有の runner では数が揺れる）。測った数は、版ごとにこのページに足す。
 
@@ -51,3 +51,41 @@ t5 で一定の数を下げると、1,000 件/秒は p99 7.1 ms（p50 1.1 ms）�
 - 一番重いのは OpenFGA で、CPU 4 を使い切っていた（Postgres は 2.4 CPU ほど）。CPU を 8 にしても、2 台に配っても速くならなかった。この機械では、CPU を足してもほかの仕事と取り合いになる。
 - SQLite は、Postgres の 5 分の 1 ほどに遅い。
 - 機械が混むと、数は大きく落ちる。t6 は、ほかの仕事（別の課題の container が CPU 4 を使い切り、Rust の build も並んでいた）と重なり、1,000 件/秒でも p99 80 ms だった（t5 は 7.1 ms）。目当てを確かめる測り（段 6）は、機械が空いている時に、load average と一緒に取る。
+
+## authzdesk の通しを測る（段 6）
+
+```sh
+bench/through.sh <結果を置く folder>
+```
+
+- **TPM と決めた空いた時に流す**（ほかの課題の container・build と重ねない）。数は同じ機械のほかの仕事に大きく左右される（上の t6）。回ごとの load average が `summary.txt` に残るので、数と一緒に読む。
+- 使い捨ての container（名は `authzdesk-bench-*`・network `authzdesk-bench`・volume `authzdesk-bench-appdata`）で、Postgres 17 と OpenFGA v1.10.2（天井の測りと同じ形と旗）と、release の authzdesk の image（`ghcr.io/uraitakahito/authzdesk:v0.1.0` を digest で取る。手元では作らない）を起こす。共有の環境には当てない。終わったら container と volume と network を消す。
+- OpenFGA には天井の測りと同じ data（組 100・区分 1,000・関係の組 9,300）を書く。authzdesk には、使い手 `webcapture`（`--subjects people`）と、その鍵だけを登録する（判定の API が要るのは資格だけで、区分の使い手は名の頭で決まる）。鍵は回ごとに使い捨ての DB で出し、作業の folder の file（`600`）にだけ置く（画面にも `summary.txt` にも出さない）。サインインの設定は渡さない（画面は出さない）。
+- 本文は `/api/check` の形（`{"subject":"user:idp/…","relation":"can_view|can_edit|can_manage","area":"webcapture/t###/a#"}`）で 2 万行。問いの並びは天井の測りと同じ（`bench/seed.py --through`）。
+- 2 つの組で、同じ回を流す（並び 1・50・200、目当ての形（並び 50・1,000 件/秒を一定に）、1,000・5,000・10,000 件/秒を一定に（並び 200）。1 回 20 秒）:
+  - **②**（`net-*`）: 同じ network の Linux の container の oha から、authzdesk の container に直に投げる（host の中継を通さない。`Host: 127.0.0.1` を付ける）。同じ条件で取った天井の数と比べれば、authzdesk が足した分の見当になる（下の「読み方」）。
+  - **③**（`host-*`）: host の oha（macOS の物。版と digest を固める）から `127.0.0.1:18857` に投げる。使い手から見た往復（目当て ⑩ はこれで決める）。
+- 最後に、目当て ⑩ を ③ の `host-q1000c50` で決めて `PASS` か `FAIL` を出す（990 件/秒以上・答えがみな 200・つなぎの誤りが無い・p99 20 ms 以下。`FAIL` の時も数を出す）。
+- `INVALID` の決まり・前の回の残りで止まること・`-c`・`-m` を環境変数で替えられること（authzdesk は `APP_CPUS`・`APP_MEM`。既定 4 CPU・1 GB）は、天井の測りと同じ。口は host の `127.0.0.1` の 18851（OpenFGA。seed に使う）と 18857（authzdesk）。
+
+### 測った数（段 6）
+
+2026-11-29 09:07〜09:12（JST）。TPM 担当が、ほかの課題の container の試験・build・e2e を止めた窓（dev の stack と共有の環境は動いたまま）。authzdesk は v0.1.0 の image（digest `sha256:ac06a7ae…a4652b`）。OpenFGA・Postgres・authzdesk・oha の container は、みな `-c 4 -m 1G`。10 CPU の機械。始めた時の load average 5.63、終えた時 14.43（測りの container 自身の分を含む）。
+
+**目当て ⑩: PASS**（③ `host-q1000c50`: 1,000 件/秒・p99 4.49 ms・p50 1.55 ms・みな 200・誤り無し）。
+
+| 回 | ② 同じ network から | ③ host から（使い手から見た往復） |
+|---|---|---|
+| 並び 1 | 299/秒・p99 6.4 ms | 256/秒・p99 17.2 ms |
+| 並び 50 | 8,366/秒・p99 12.9 ms | 6,470/秒・p99 20.5 ms |
+| 並び 200 | 7,855/秒・p99 51 ms | INVALID（7,069/秒・つなぎの誤り 約 6,800） |
+| **並び 50・1,000 件/秒（目当ての形）** | 1,000/秒・p99 13.2 ms | **1,000/秒・p99 4.49 ms** |
+| 並び 200・1,000 件/秒 | 1,000/秒・p99 7.3 ms | 1,000/秒・p99 1,084 ms |
+| 並び 200・5,000 件/秒 | 4,999/秒・p99 46 ms | 4,999/秒・p99 101 ms |
+| 並び 200・10,000 件/秒 | 6,133/秒・p99 7.5 秒 | INVALID（6,746/秒・つなぎの誤り 約 110） |
+
+- 回ごとの load average は、測りの途中で 12〜17 まで上がった（②の並び 200 から）。③ の数は、その上がった中で取れた。
+- **並び 200 を host から投げると、Apple の container の publish した口（`127.0.0.1:18857`）で、接続を切られる誤り（`Connection reset by peer` など）が出る**。② の同じ並びでは出ないので、authzdesk でなく、host の口の中継の限りと見る。今の使い手（capture-ledger）の並びは数件で、目当ても並び 50 なので届かない。並びの多い使い手を host から足す時は、ここを測り直す。
+- ③ の並び 200・1,000 件/秒で p99 が 1 秒を越えた（p50 は 1.6 ms）。同じ形の ② は 7.3 ms なので、これも host の口の中継で、待たされた接続が少しあった形と見る（並び 200 の時だけ。目当ての並び 50 では 4.5 ms）。
+- **読み方の限り**: ② と ③ は、それぞれ別の container・別の道具（Linux の oha と macOS の oha）で投げ、同じ回でも load average が違う時に取れた。だから、② と ③ の差を「host の中継の分」とは読めない（目当ての形では、③ の p99 4.5 ms が ② の 13.2 ms より速い）。同じく、② の並び 50 の 8,366 件/秒と、段 1c の天井（t5 の 9,483 件/秒）は、別の日の別の load の数なので、その比から authzdesk の手間の割合は言えない。天井を同じ窓で script で取り直す約束（上の「OpenFGA の天井を測る」）は、まだ済んでいない。次に測る時は、同じ窓で ceiling.sh と through.sh を続けて流して比べる。
+- 目当て ⑩ の判定は、この限りに依らない（③ の目当ての形で、p99 4.5 ms が 20 ms の内。② の同じ形も 13.2 ms で内）。

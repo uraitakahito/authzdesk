@@ -50,7 +50,7 @@ container stop authzdesk-test-it; container rm authzdesk-test-it                
 | `crates/server/` | server（package `authzdesk-server`・lib `authzdesk`・binary `authzdesk-server`）。`src/config.rs` 設定・`src/guard.rs` 入口の守り・`src/errors.rs` 断る答えの形・`src/auth.rs` 資格・`src/api.rs` 判定の handler・`src/check.rs` 背圧と締め切り・`src/decider.rs` OpenFGA に訊く所・`src/db.rs` 置き場（SQLite。`migrations/`）・`src/grants.rs` 付け外しと記録と照らし直し・`src/registry.rs` 登録・`src/ui.rs` 画面の道（テンプレートは `templates/`、CSS は `static/app.css`）・`src/oidc.rs` サインイン・`src/idp.rs` 群の人・`src/session.rs` session と書く道の守り・`src/generated.rs` 骨の包み・`src/lib.rs` 道 |
 | `crates/cli/` | 登録の命令（package `authzdesk-cli`・binary `authzdesk`。server の lib の `registry` を呼ぶ） |
 | `crates/authzdesk-sdk/` | 定義（`model/`）から smithy-rs が作った server の骨（手で直さない。`ci/gen.sh` で作り直す。既定の cargo の命令からは外してある） |
-| `bench/` | 速さの測り（`ceiling.sh` OpenFGA の天井・`seed.py` その data）。本の「速さの測り」 |
+| `bench/` | 速さの測り（`ceiling.sh` OpenFGA の天井・`through.sh` authzdesk の通し・`seed.py` その data（`--through` で通しの本文））。本の「速さの測り」 |
 | `fga/` | 共通の model（`model.fga`）と、その assertion（`model.fga.yaml`） |
 | `model/` | API の定義（Smithy）と、作り方（`smithy-build.json`） |
 | `ci/` | 公開する字の見張り（`check-wording.sh`。見るのは README・CHANGELOG・本と、`crates/*/src`）と、release の tag と版の突き合わせ（`check-release-version.sh`）と、それぞれの試験と、image の中身の確かめ（`check-image.sh`・`image-contents.txt`）と動きの確かめ（`smoke-image.sh`。CI の job `image` と release。手元では image を作らない。「[release を出す](release.md)」） |
