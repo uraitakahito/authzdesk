@@ -143,8 +143,16 @@ container delete authzdesk.box
 
 1. `container list` で 3 つが `running`。
 2. `curl -s http://127.0.0.1:8805/healthz` が `{"status":"ok","version":"<version>","now":"…"}` を返す（`version` が起こした版。OpenFGA には訊かない）。
-3. 試しの鍵で判定が答える: 上の「登録する」で試しの使い手・組・区分・管理者と鍵を作り、`curl -s -X POST -H 'Authorization: Bearer <鍵>' -H 'Content-Type: application/json' --data '{"subject":"user:idp/<sub>","relation":"can_manage","area":"<区分>"}' http://127.0.0.1:8805/api/check` が `{"allowed":true}` を返す。
-4. `container stop authzdesk.box` と `container start authzdesk.box` の後も、3 の鍵で判定が答え、`container exec authzdesk.box /authzdesk key list <使い手>` に鍵が残る（DB が volume に在る）。
+3. 確かめ専用の鍵で判定が答える: 使い手 `devops-smoke` の鍵は、repo の外の、起こす人だけが読める file（`~/.config/authzdesk/devops-smoke.key`。`600`）に置く（初めの 1 度だけ、上の「登録する」の `key issue devops-smoke` で出し、出た字を `read -rs` で受けて書く。版を上げた後は新しく出さない）。鍵は命令の字に書かず、header の file で渡す:
+
+   ```sh
+   printf 'Authorization: Bearer %s\n' "$(cat ~/.config/authzdesk/devops-smoke.key)" > /tmp/authzdesk-smoke-auth && chmod 600 /tmp/authzdesk-smoke-auth
+   curl -s -X POST -H @/tmp/authzdesk-smoke-auth -H 'Content-Type: application/json' \
+     --data '{"subject":"user:idp/<管理者の sub>","relation":"can_manage","area":"devops-smoke/acme/check"}' \
+     http://127.0.0.1:8805/api/check    # {"allowed":true} を返す
+   rm /tmp/authzdesk-smoke-auth
+   ```
+4. `container stop authzdesk.box` と `container start authzdesk.box` の後も、3 の鍵で判定が答え、`container exec authzdesk.box /authzdesk key list devops-smoke` に鍵が残る（DB が volume に在る）。
 5. `curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' http://127.0.0.1:8805/auth/login` が `303` で、`Location` が `http://127.0.0.1:4566/` で始まる（ブラウザが行ける認可の道）。
 6. ブラウザでサインインし、区分の画面（`/area?name=<区分>`）で群の人の一覧が引ける（503 にならない。backchannel で IdP の `ListUsersInGroup` に届いている）。
 7. `lsof -nP -iTCP:8805 -sTCP:LISTEN` が `127.0.0.1:8805` だけを出す（`*:` で始まる行があれば LAN に開いている）。
