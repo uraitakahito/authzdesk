@@ -4,7 +4,7 @@
 
 - 判定は OpenFGA に訊く。authzdesk は OpenFGA を抱え、使い手 › 組 › 区分 の共通の model を持つ。判定のたびに OpenFGA に強い一貫で訊き、答えを覚えない（外した権限は、次の要求から効く）。
 - 付け外しは、authzdesk の画面から人がする。誰が誰に何をいつ付けたかを記録に残す。
-- Rust で作り、castlist・pagetray・usagescope と同じ作り（axum・API の定義・container の image）にする。
+- Rust で作り、castlist・pagetray・hexascope と同じ作り（axum・API の定義・container の image）にする。
 
 今の版は v0.1.1（image は `ghcr.io/uraitakahito/authzdesk:v0.1.1`。digest は GitHub の release に在る。0.1.0 に、配る時に添える許しの文の一覧を足した版。初めの版は v0.1.0）。在る物: 入口の守り・生きているかを答える道（`GET /healthz`）・判定の API（「権限の形と API」）・登録の命令と付け外しの記録（「登録と付け外し」）・人の画面とサインイン（「画面とサインイン」）。動かし方は「[動かす](run.md)」、変えたことは repo の `CHANGELOG.md`。
 

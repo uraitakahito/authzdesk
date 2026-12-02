@@ -5,7 +5,7 @@ yanked = "deny"
 # crate の license。authzdesk は MIT で配る（binary に、crate の code が入る）。
 # ここに無い license の crate が入ると落ちる。足す時は、MIT の物と一緒に配れるかを見てから、PR で足す。
 [licenses]
-# Zlib は、castlist・usagescope と同じく許す（MIT と同じく使う・変える・配るを許す短い license。
+# Zlib は、castlist・hexascope と同じく許す（MIT と同じく使う・変える・配るを許す短い license。
 # 段 2 で openfga-client の build の依存 foldhash が持ち込んだ）。
 # 足したら about.toml の accepted にも同じ並びで足す（image の /licenses の一覧を作る cargo-about が、--fail で落ちる）。
 allow = ["MIT", "Apache-2.0", "Unicode-3.0", "BSD-3-Clause", "Zlib"]
