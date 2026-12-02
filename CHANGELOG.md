@@ -7,6 +7,7 @@
 image に、配る時に添える許しの文を置く版（2026-12-02。t-p9jg）。API・画面・設定（環境変数）・DB の移行・呼ぶ先（OpenFGA v1.10.2）は 0.1.0 と同じ。
 
 - **`/licenses` を第三者の許しの文の一覧にした**: binary ごとの第三者の crate の一覧と許しの文（`authzdesk-server.third-party.txt`・`authzdesk.third-party.txt`。image の build の段で cargo-about が `Cargo.lock` から作る。minicbor の BlueOak-1.0.0 の文も入る）・Rust の std とその依存（`rust-std-COPYRIGHT.html`）・static に入る musl libc（`musl-COPYRIGHT`）・LICENSE の file も authors も持たない crate の著作権の行（`third-party-holders.txt`）・authzdesk 自身の MIT（`authzdesk-LICENSE`）。0.1.0 の `/licenses` は、authzdesk と minicbor の 2 つだけだった（`minicbor-LICENSE.md` は無くなり、一覧に入る）。layer は 4 枚のまま。
+- 依存: sha2 を 0.11.2 から 0.11.3 に上げた（0.11.2 は crates.io で yank された。cargo-deny の advisories が落ちるため。`Cargo.lock` だけ）。
 - 本: 段 6 の通しの測り（`bench/through.sh`）の手順と数・確かめ専用の登録 `devops-smoke` で確かめる形・動かすの 4 と model write の付ける先を書いた（AUTHZ-2。image には入らない）。
 
 ## 0.1.0
