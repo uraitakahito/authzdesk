@@ -116,7 +116,8 @@ operation Check {
 
 /// いくつもの問いを 1 度に訊く（50 件まで）。答えは問いと同じ順。
 /// 受けるかは一括ごとに決める: 混んでいて受けられなければ、一括の全体を 503（`errors.overloaded`）で返す。
-/// 受けた後の項目ごとの誤り（よその使い手の区分・OpenFGA が答えない）は、その項目の `error` で返し、ほかの項目は答える。
+/// 受けた後の項目ごとの誤り（よその使い手の区分・OpenFGA がその項目に答えなかった）は、その項目の `error` で返し、ほかの項目は答える。
+/// OpenFGA に届かない・締め切りを越えた時は、一括の全体を 503（`errors.unavailable`）で返す。
 @http(method: "POST", uri: "/api/check-batch")
 @httpRequestTests([
     {
@@ -201,7 +202,8 @@ union CheckResult {
     error: ItemError
 }
 
-/// 一括の項目の誤り。`code` は字の鍵（`errors.foreignArea`・`errors.overloaded`・`errors.unavailable` など）。
+/// 一括の項目の誤り。`code` は字の鍵で、今は `errors.foreignArea`（よその使い手の区分）・`errors.unavailable`（OpenFGA がその項目に答えなかった）の 2 つ。
+/// 混んでいる・OpenFGA に届かない・締め切りを越えた時は、項目の誤りにせず、一括の全体を 503（`Unavailable`）で返す。
 structure ItemError {
     @required
     code: String
@@ -279,7 +281,7 @@ structure PayloadTooLarge {
     values: ErrorValues
 }
 
-/// 混んでいる（`errors.overloaded`）・OpenFGA が答えない（`errors.unavailable`）・時間がかかりすぎた（守りの層）。
+/// 混んでいる（`errors.overloaded`）・OpenFGA が答えない（`errors.unavailable`）・資格の表を読めない（`errors.storeUnavailable`）・時間がかかりすぎた（守りの層）。
 /// 少し待って送り直す。許さない（`allowed: false`）とは違う: 判定できなかった。
 /// 判定の締め切りは受けてから 1.5 秒（既定）。使い手は、時間切れをこれより長く（例 2 秒）取り、503 の印で判定できないことを知る。
 @error("server")

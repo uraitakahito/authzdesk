@@ -76,7 +76,7 @@ impl ::aws_smithy_http_server::instrumentation::sensitivity::Sensitivity for Che
     }
 }
 
-/// いくつもの問いを 1 度に訊く（50 件まで）。答えは問いと同じ順。 受けるかは一括ごとに決める: 混んでいて受けられなければ、一括の全体を 503（`errors.overloaded`）で返す。 受けた後の項目ごとの誤り（よその使い手の区分・OpenFGA が答えない）は、その項目の `error` で返し、ほかの項目は答える。
+/// いくつもの問いを 1 度に訊く（50 件まで）。答えは問いと同じ順。 受けるかは一括ごとに決める: 混んでいて受けられなければ、一括の全体を 503（`errors.overloaded`）で返す。 受けた後の項目ごとの誤り（よその使い手の区分・OpenFGA がその項目に答えなかった）は、その項目の `error` で返し、ほかの項目は答える。 OpenFGA に届かない・締め切りを越えた時は、一括の全体を 503（`errors.unavailable`）で返す。
 pub struct CheckBatch;
 
 impl ::aws_smithy_http_server::operation::OperationShape for CheckBatch {

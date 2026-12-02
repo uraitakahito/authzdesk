@@ -460,7 +460,7 @@ impl CheckBatchItem {
 pub enum CheckResult {
     #[allow(missing_docs)] // documentation missing in model
     Allowed(bool),
-    /// 一括の項目の誤り。`code` は字の鍵（`errors.foreignArea`・`errors.overloaded`・`errors.unavailable` など）。
+    /// 一括の項目の誤り。`code` は字の鍵で、今は `errors.foreignArea`（よその使い手の区分）・`errors.unavailable`（OpenFGA がその項目に答えなかった）の 2 つ。 混んでいる・OpenFGA に届かない・締め切りを越えた時は、項目の誤りにせず、一括の全体を 503（`Unavailable`）で返す。
     Error(crate::model::ItemError),
 }
 impl CheckResult {
@@ -492,7 +492,7 @@ impl CheckResult {
     }
 }
 
-/// 一括の項目の誤り。`code` は字の鍵（`errors.foreignArea`・`errors.overloaded`・`errors.unavailable` など）。
+/// 一括の項目の誤り。`code` は字の鍵で、今は `errors.foreignArea`（よその使い手の区分）・`errors.unavailable`（OpenFGA がその項目に答えなかった）の 2 つ。 混んでいる・OpenFGA に届かない・締め切りを越えた時は、項目の誤りにせず、一括の全体を 503（`Unavailable`）で返す。
 #[derive(
     ::std::clone::Clone, ::std::cmp::Eq, ::std::cmp::PartialEq, ::std::fmt::Debug, ::std::hash::Hash,
 )]
