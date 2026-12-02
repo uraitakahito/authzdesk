@@ -1,4 +1,4 @@
-# build の中に入れる物を、名指した物だけにする（まずみな外し、要る物だけ通す。castlist・usagescope と同じ）。
+# build の中に入れる物を、名指した物だけにする（まずみな外し、要る物だけ通す。castlist・hexascope と同じ）。
 # 足す時は、ci/image-contents.txt（出す image に入ってよい物）も見直す。
 *
 !.cargo
