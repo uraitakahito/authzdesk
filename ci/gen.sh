@@ -18,6 +18,8 @@ set -euo pipefail
 SMITHY_VERSION=1.74.1
 # release の digest（https://github.com/smithy-lang/smithy/releases/tag/1.74.1）。
 # 版は model/smithy-build.json の trait の package（smithy-aws-traits など）と同じにする。上げる時は 2 か所と digest を一緒に替える。
+# 上げたら、下の smithy_cp が寄りかかる CLI の形（lib/*.jar・bin/java・main class の software.amazon.smithy.cli.SmithyCli・
+# 依存の空な設定で classpath の定義を読むこと）が変わっていないかも見る（変われば --check が落ちる）。
 sha_for() {
   case "$1" in
     darwin-aarch64) echo ebb5e931936aa503055b4620c4981319f2b060656482553ada0151235ff0f1ac ;;
@@ -115,6 +117,7 @@ fi
 # Smithy の CLI に Maven で依存を解かせると、smithy-rs の生成器の POM が名指す、無い版（kotlin-stdlib-jdk8 の unspecified）の POM を
 # 毎回 Maven Central に聞きに行く。404 なら捨てるが、429・5xx・時間切れだと「Failed to collect dependencies」で落ちる。
 # 無い物は ~/.m2 の cache にも残らないので、cache でも防げない（AI-66）。一覧の jar を取るのは cache に無い時だけで、取る物はみな在る。
+# 一覧が古いかは、名指した依存が一覧に在るかでだけ見る。依存を抜いた時も --lock で作り直す（抜いた jar が classpath に残るため）。
 [ -f "$lock" ] || ng "model/smithy-lock.json が無い（ci/gen.sh --lock で作る）"
 for dep in $deps; do
   jq -e --arg d "$dep" '.artifacts | has($d)' "$lock" >/dev/null ||
@@ -135,7 +138,10 @@ while read -r coord want_sha1; do
   jar="$jars/$path"
   if [ ! -f "$jar" ] || [ "$(sha1 "$jar")" != "$want_sha1" ]; then
     mkdir -p "$(dirname "$jar")"
-    curl -fsSL $CURL_RETRY -o "$jar.part" "https://repo1.maven.org/maven2/$path"
+    curl -fsSL $CURL_RETRY -o "$jar.part" "https://repo1.maven.org/maven2/$path" || {
+      rm -f "$jar.part"
+      ng "$coord の jar を取れない"
+    }
     mv "$jar.part" "$jar"
     got=$(sha1 "$jar")
     [ "$got" = "$want_sha1" ] || ng "$coord の jar の sha1 が違う（${got}。$want_sha1 のはず）"
@@ -146,6 +152,8 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 # Smithy の CLI には、model/smithy-build.json から Maven の依存を抜いた設定を渡し、jar は classpath に足して起こす。
 # 依存の無い設定では Maven で何も解かず、定義（trait など）と生成器を classpath の jar から読む。
+# maven の欄は消さずに依存だけを空にする。Smithy の CLI は、設定に maven の欄が在り SMITHY_DEPENDENCY_MODE が standard の時だけ、
+# classpath の jar の中の定義を読む（ModelBuilder.shouldDiscoverDependencies）。手元の環境に左右されないよう、standard を名指す。
 # 設定の置き場が変わるので、sources・imports は model/ からの絶対の path にする。
 config="$work/smithy-build.json"
 jq --arg dir "$root/model" '
@@ -155,7 +163,7 @@ jq --arg dir "$root/model" '
   | if has("imports") then .imports |= abs else . end
 ' "$root/model/smithy-build.json" >"$config" || ng "model/smithy-build.json から Smithy の CLI に渡す設定を作れない"
 smithy_cp() {
-  (cd "$root/model" && "$cli/bin/java" -XX:-UsePerfData -classpath "$classpath" software.amazon.smithy.cli.SmithyCli "$@" -c "$config")
+  (cd "$root/model" && SMITHY_DEPENDENCY_MODE=standard "$cli/bin/java" -XX:-UsePerfData -classpath "$classpath" software.amazon.smithy.cli.SmithyCli "$@" -c "$config")
 }
 
 # 4. 壊す変わりを見る（--diff）。
