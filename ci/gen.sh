@@ -4,10 +4,14 @@
 #   ci/gen.sh --check   作り直した物と、入れてある物が同じかを見る（CI が流す）。違えば exit 1
 #   ci/gen.sh --diff    定義を、定義の入った最新の release の tag（v*。版の後ろに - の付く物（rc など）は除く）と比べ、壊す変わり（DANGER 以上）があれば exit 1（CI が流す）。
 #                       定義の入った tag がまだ無ければ、比べずに通す。pre-release の間は、まだ誰も使っていない形なので比べない
-# 要る物: curl・unzip・jq・shasum か sha256sum・rustfmt（rustup。rust-toolchain.toml の版）。Smithy の CLI は JRE を同梱しているので、Java は要らない。
+#   ci/gen.sh --lock    生成器とその依存の jar の一覧（model/smithy-lock.json。smithy lock が書く）を作り直す。
+#                       model/smithy-build.json の Maven の依存を変えたら流し、一緒に commit する（Maven Central に聞く）
+# 要る物: curl・unzip・jq・shasum か（sha256sum と sha1sum）・rustfmt（rustup。rust-toolchain.toml の版）。Smithy の CLI は JRE を同梱しているので、Java は要らない。
 # 生成器の版は model/smithy-build.json に書く。そこに名指した Maven の物は、公開から 2 日たっていなければ使わない
 # （crate と pnpm の待ちに合わせた物。名指した物だけを見て、それが引く物は見ない）。
-# 作るのは repo の中（model/build。git は無視）。字の並びは rust-toolchain.toml の版の rustfmt で整える（下の 4）。
+# 生成器とその依存の jar は、model/smithy-lock.json の一覧（版と sha1）のとおりに取って確かめ、Smithy の CLI に classpath で渡す
+# （下の 3。Smithy の CLI には Maven で依存を解かせない）。
+# 作るのは repo の中（model/build。git は無視）。字の並びは rust-toolchain.toml の版の rustfmt で整える（下の 5）。
 # macOS の bash（3.2）でも動く書き方にする。
 set -euo pipefail
 
@@ -32,11 +36,13 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 out="$root/crates/authzdesk-sdk"
 check=false
 diff_mode=false
+lock_mode=false
 case "${1:-}" in
   --check) check=true ;;
   --diff) diff_mode=true ;;
+  --lock) lock_mode=true ;;
   "") ;;
-  *) echo "使い方: ci/gen.sh [--check|--diff]" >&2; exit 2 ;;
+  *) echo "使い方: ci/gen.sh [--check|--diff|--lock]" >&2; exit 2 ;;
 esac
 
 ng() {
@@ -44,6 +50,7 @@ ng() {
   exit 1
 }
 sha256() { if command -v sha256sum >/dev/null; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi; }
+sha1() { if command -v sha1sum >/dev/null; then sha1sum "$1" | cut -d' ' -f1; else shasum -a 1 "$1" | cut -d' ' -f1; fi; }
 
 # 1. Smithy の CLI を取る（版と digest を確かめ、cache に置く）。
 os=$(uname -s | tr '[:upper:]' '[:lower:]')
@@ -52,7 +59,8 @@ arch=$(uname -m)
 platform="$os-$arch"
 want=$(sha_for "$platform") || ng "Smithy の CLI の無い機械: $platform"
 cache="${XDG_CACHE_HOME:-$HOME/.cache}/authzdesk-smithy/$SMITHY_VERSION-$platform"
-smithy="$cache/smithy-cli-$platform/bin/smithy"
+cli="$cache/smithy-cli-$platform"
+smithy="$cli/bin/smithy"
 # cache（手元の folder と、CI の actions/cache）には、取った zip を残す。毎回 zip の digest を見てから、zip から開き直す
 # （開いた物を cache から戻してそのまま使うと、digest を見ないまま走らせることになるため）。
 zip="$cache/cli.zip"
@@ -95,7 +103,62 @@ for dep in $deps; do
   : >"$aged/$dep"
 done
 
-# 3. 壊す変わりを見る（--diff）。
+lock="$root/model/smithy-lock.json"
+if $lock_mode; then
+  # smithy lock は Maven で依存を解き、jar の一覧と sha1 を model/smithy-lock.json に書く。
+  (cd "$root/model" && "$smithy" lock --quiet) || ng "smithy lock が落ちた"
+  echo "作り直した: model/smithy-lock.json"
+  exit 0
+fi
+
+# 3. 生成器とその依存の jar を、model/smithy-lock.json の一覧のとおりに取り、sha1 を見て、classpath にする。
+# Smithy の CLI に Maven で依存を解かせると、smithy-rs の生成器の POM が名指す、無い版（kotlin-stdlib-jdk8 の unspecified）の POM を
+# 毎回 Maven Central に聞きに行く。404 なら捨てるが、429・5xx・時間切れだと「Failed to collect dependencies」で落ちる。
+# 無い物は ~/.m2 の cache にも残らないので、cache でも防げない（AI-66）。一覧の jar を取るのは cache に無い時だけで、取る物はみな在る。
+[ -f "$lock" ] || ng "model/smithy-lock.json が無い（ci/gen.sh --lock で作る）"
+for dep in $deps; do
+  jq -e --arg d "$dep" '.artifacts | has($d)' "$lock" >/dev/null ||
+    ng "$dep が model/smithy-lock.json に無い（model/smithy-build.json を変えたら ci/gen.sh --lock で作り直す）"
+done
+artifacts=$(jq -r '.artifacts | to_entries[] | "\(.key) \(.value.sha1)"' "$lock") || ng "model/smithy-lock.json を JSON として読めない"
+[ -n "$artifacts" ] || ng "model/smithy-lock.json に jar が無い"
+jars="$cache/jars"
+classpath="$cli/lib/*"
+while read -r coord want_sha1; do
+  echo "$coord" | grep -Eqx '[a-zA-Z0-9._-]+:[a-zA-Z0-9._-]+:[0-9][a-zA-Z0-9._-]*' || ng "model/smithy-lock.json の jar の形が違う: $coord"
+  echo "$want_sha1" | grep -Eqx '[0-9a-f]{40}' || ng "model/smithy-lock.json の $coord の sha1 の形が違う"
+  group=${coord%%:*}
+  rest=${coord#*:}
+  artifact=${rest%%:*}
+  version=${rest#*:}
+  path="$(echo "$group" | tr . /)/$artifact/$version/$artifact-$version.jar"
+  jar="$jars/$path"
+  if [ ! -f "$jar" ] || [ "$(sha1 "$jar")" != "$want_sha1" ]; then
+    mkdir -p "$(dirname "$jar")"
+    curl -fsSL $CURL_RETRY -o "$jar.part" "https://repo1.maven.org/maven2/$path"
+    mv "$jar.part" "$jar"
+    got=$(sha1 "$jar")
+    [ "$got" = "$want_sha1" ] || ng "$coord の jar の sha1 が違う（${got}。$want_sha1 のはず）"
+  fi
+  classpath="$classpath:$jar"
+done <<<"$artifacts"
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+# Smithy の CLI には、model/smithy-build.json から Maven の依存を抜いた設定を渡し、jar は classpath に足して起こす。
+# 依存の無い設定では Maven で何も解かず、定義（trait など）と生成器を classpath の jar から読む。
+# 設定の置き場が変わるので、sources・imports は model/ からの絶対の path にする。
+config="$work/smithy-build.json"
+jq --arg dir "$root/model" '
+  def abs: map(if startswith("/") then . else $dir + "/" + . end);
+  .maven.dependencies = []
+  | if has("sources") then .sources |= abs else . end
+  | if has("imports") then .imports |= abs else . end
+' "$root/model/smithy-build.json" >"$config" || ng "model/smithy-build.json から Smithy の CLI に渡す設定を作れない"
+smithy_cp() {
+  (cd "$root/model" && "$cli/bin/java" -XX:-UsePerfData -classpath "$classpath" software.amazon.smithy.cli.SmithyCli "$@" -c "$config")
+}
+
+# 4. 壊す変わりを見る（--diff）。
 if $diff_mode; then
   base=""
   for tag in $(git -C "$root" tag --list 'v*' --sort=-version:refname | grep -v -- '-'); do
@@ -108,16 +171,16 @@ if $diff_mode; then
     echo "定義の入った release の tag がまだ無いので、比べない"
     exit 0
   fi
-  (cd "$root/model" && "$smithy" diff --mode git --old "$base" --severity DANGER) || ng "定義が $base から壊す形に変わった（上の DANGER・ERROR）"
+  smithy_cp diff --mode git --old "$base" --severity DANGER || ng "定義が $base から壊す形に変わった（上の DANGER・ERROR）"
   echo "定義は $base から壊す形に変わっていない"
   exit 0
 fi
 
-# 4. 作る（repo の中の model/build で。git は無視する）。
+# 5. 作る（repo の中の model/build で。git は無視する）。
 build="$root/model/build"
 rm -rf "$build"
 log="$build.log"
-(cd "$root/model" && "$smithy" build --quiet >"$log" 2>&1) || {
+smithy_cp build --quiet >"$log" 2>&1 || {
   cat "$log" >&2
   rm -f "$log"
   ng "smithy build が落ちた"
@@ -134,8 +197,6 @@ made="$build/smithy/source/rust-server-codegen"
 lib="$made/src/lib.rs"
 [ -f "$lib" ] || ng "server の骨の lib.rs が無い"
 { echo '#![allow(clippy::all)]'; cat "$lib"; } >"$lib.new" && mv "$lib.new" "$lib"
-work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
 
 if $check; then
   if ! diff -r "$made" "$out" >"$work/diff.txt"; then

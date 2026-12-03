@@ -55,14 +55,14 @@ jobs:
       # 生成器が作った crate に流す rustfmt と、骨の試験の cargo を、rust-toolchain.toml の版にする。
       - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
       # Smithy の CLI の zip（版と digest を ci/gen.sh が固め、毎回 digest を見る）・公開から 2 日たったと見た依存の印・
-      # smithy build が Maven Central から取る物（~/.m2/repository）を cache に置き、毎回は取りに行かない（castlist と同じ）。
+      # 生成器とその依存の jar（model/smithy-lock.json の一覧。ci/gen.sh が毎回 sha1 を見る）を cache に置き、毎回は取りに行かない（castlist と同じ）。
+      # Smithy の CLI には Maven で依存を解かせないので、~/.m2 は使わない（AI-66）。
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cache/authzdesk-smithy
             !~/.cache/authzdesk-smithy/*/smithy-cli-*
-            ~/.m2/repository
-          key: smithy-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('ci/gen.sh', 'model/smithy-build.json') }}
+          key: smithy-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('ci/gen.sh', 'model/smithy-build.json', 'model/smithy-lock.json') }}
       # 定義（model/）から作った骨（crates/authzdesk-sdk/）が、入れてある物と同じか。
       - run: ci/gen.sh --check
       # 定義が、定義の入った最新の release から壊す形に変わっていないか（smithy diff。DANGER 以上で落ちる）。
