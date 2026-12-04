@@ -18,6 +18,7 @@ AUTHZDESK_LISTEN=127.0.0.1:18850 cargo run --bin authzdesk-server    # 手元で
 fga model test --tests fga/model.fga.yaml                          # 共通の model の assertion（OpenFGA の CLI の fga が要る。CI の job fga）
 ci/gen.sh                                                          # 定義（model/）から server の骨（crates/authzdesk-sdk/）を作り直す（--check で同じかを見る。CI の job model）
 ci/gen.sh --diff                                                   # 定義が、定義の入った最新の release の tag から壊す形に変わっていないか（git の tag を読む。CI の job model）
+ci/test-gen-diff.sh                                                # その確かめが、壊す変わり 3 つ（必須の項目を足す・型を替える・操作を外す）を止めるか（CI の job model）
 ci/gen.sh --lock                                                   # 生成器とその依存の jar の一覧（model/smithy-lock.json）を作り直す（model/smithy-build.json の Maven の物を替えた時。gen.sh はこの一覧の jar を取って sha1 を見、Smithy の CLI に Maven で依存を解かせない）
 cargo test --locked -p authzdesk_sdk                               # 骨の中の、定義の例から作った試験
 cargo test --locked --workspace --exclude authzdesk_sdk -- --ignored   # 本物の OpenFGA に当てる試験（下の「結合の試験」。CI の job openfga）

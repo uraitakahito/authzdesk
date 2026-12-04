@@ -179,7 +179,13 @@ if $diff_mode; then
     echo "定義の入った release の tag がまだ無いので、比べない"
     exit 0
   fi
-  smithy_cp diff --mode git --old "$base" --severity DANGER || ng "定義が $base から壊す形に変わった（上の DANGER・ERROR）"
+  # 古い定義は tag の model/ を一時の folder に取り出し、--mode project で比べる。--mode git は tag を repo の根に取り出し、
+  # 設定（smithy-build.json）をそこで探すため、model/ の下に置いた設定が見つからず、古い定義を空として読んでいた
+  # （何でも「足した」に見え、壊す変わりを 1 つも止めなかった。AI-70）。取り出した model/ の設定の sources で古い定義を読む。
+  old="$work/old"
+  mkdir -p "$old"
+  git -C "$root" archive "$base" model | tar -x -C "$old" || ng "$base の model/ を取り出せない"
+  smithy_cp diff --mode project --old "$old/model" --severity DANGER || ng "定義が $base から壊す形に変わった（上の DANGER・ERROR）"
   echo "定義は $base から壊す形に変わっていない"
   exit 0
 fi
