@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ci/gen.sh --diff の試験: 定義を壊す形に変えると exit 1 になり、変えなければ通るか、を見る（AI-70）。
 # 壊す変わりは 3 つ: 必須の項目を足す・項目の型を替える・操作を外す。それぞれ smithy diff の事の名（AddedRequiredMember など）が出るかも見る。
-# 壊しても、版の大きい数を上げていれば通すか（わざと入れる壊す変わり）も見る。
+# 壊しても、版の大きい数を上げていれば通すか（わざと入れる壊す変わり）、小さい数だけなら止めるかも見る。
 # repo を一時の folder に clone し、今の ci/gen.sh・model/・Cargo.toml を写して commit し、今の版の release の tag を打ってから
 # （比べる相手を今の定義にする。本物の tag の定義が今と違っても試験は揺れない）、定義を書き替えて流す。
 # repo の中の物は変えない。Smithy の CLI と jar は ci/gen.sh の cache を使う（CI では job model の cache）。
@@ -51,12 +51,25 @@ bump_major() {
   grep -qx "version = \"$next\"" "$manifest" || ng "試験の版の上げが Cargo.toml に当たらない"
 }
 
-# 名: 書き替え（空なら書き替えない）: 版の大きい数を上げるか（bump か空）: 待つ終わりのコード: 出るはずの字
+# 版の小さい数（1 つ目の数でも 0.x の 2 つ目の数でもない、3 つ目の数）を上げる。
+bump_patch() {
+  local manifest="$work/repo/Cargo.toml" version major minor patch next
+  version=$(sed -n 's/^version = "\(.*\)"$/\1/p' "$manifest" | head -1)
+  IFS=. read -r major minor patch <<<"${version%%-*}"
+  next="$major.$minor.$((patch + 1))"
+  perl -0pi -e "s/\\nversion = \"\\Q$version\\E\"\\n/\\nversion = \"$next\"\\n/" "$manifest"
+  grep -qx "version = \"$next\"" "$manifest" || ng "試験の版の上げが Cargo.toml に当たらない"
+}
+
+# 名: 書き替え（空なら書き替えない）: 版を上げるか（major・patch か空）: 待つ終わりのコード: 出るはずの字
 run_case() {
   local name=$1 subst=$2 bump=$3 want=$4 expect=$5 code
   fresh
   [ -z "$subst" ] || edit "$subst"
-  [ -z "$bump" ] || bump_major
+  case "$bump" in
+    major) bump_major ;;
+    patch) bump_patch ;;
+  esac
   set +e
   "$work/repo/ci/gen.sh" --diff >"$work/out" 2>&1
   code=$?
@@ -72,5 +85,6 @@ run_case "定義を変えない" "" "" 0 "壊す形に変わっていない"
 run_case "必須の項目を足す" "$add_required" "" 1 AddedRequiredMember
 run_case "項目の型を替える" "$change_type" "" 1 ChangedMemberTarget
 run_case "操作を外す" "$remove_operation" "" 1 RemovedOperationBinding
-run_case "操作を外し、版の大きい数を上げる" "$remove_operation" bump 0 "版の大きい数を上げた"
-echo "ci/gen.sh --diff は、壊す変わり 3 つを止め、変えない定義と版の大きい数を上げた壊す変わりを通した"
+run_case "操作を外し、版の大きい数を上げる" "$remove_operation" major 0 "版の大きい数を上げた"
+run_case "操作を外し、版の小さい数だけを上げる" "$remove_operation" patch 1 RemovedOperationBinding
+echo "ci/gen.sh --diff は、壊す変わり 3 つを止め、変えない定義と版の大きい数を上げた壊す変わりを通し、小さい数だけを上げた壊す変わりを止めた"

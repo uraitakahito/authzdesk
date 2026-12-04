@@ -4,6 +4,7 @@
 #   ci/gen.sh --check   作り直した物と、入れてある物が同じかを見る（CI が流す）。違えば exit 1
 #   ci/gen.sh --diff    定義を、定義の入った最新の release の tag（v*。版の後ろに - の付く物（rc など）は除く）と比べ、壊す変わり（DANGER 以上）があれば exit 1（CI が流す）。
 #                       わざと壊す時は、同じ PR で Cargo.toml の版の大きい数（0.x の間は 2 つ目の数）を上げる。上げていれば比べずに通す
+#                       （版を上げてから、その版の tag を出すまでは、どの PR も比べない。版は release の直前の PR で上げる）
 #                       定義の入った tag がまだ無ければ、比べずに通す。pre-release の間は、まだ誰も使っていない形なので比べない
 #   ci/gen.sh --lock    生成器とその依存の jar の一覧（model/smithy-lock.json。smithy lock が書く）を作り直す。
 #                       model/smithy-build.json の Maven の依存を変えたら流し、一緒に commit する（Maven Central に聞く）
@@ -197,6 +198,8 @@ if $diff_mode; then
   old="$work/old"
   mkdir -p "$old"
   git -C "$root" archive "$base" model | tar -x -C "$old" || ng "$base の model/ を取り出せない"
+  # 設定が無いと、Smithy は古い定義を空として読み、何でも通す（この欠陥に黙って戻る）ので、先に断る。
+  [ -f "$old/model/smithy-build.json" ] || ng "$base の model/ に smithy-build.json が無い（古い定義を読めない）"
   smithy_cp diff --mode project --old "$old/model" --severity DANGER || ng "定義が $base から壊す形に変わった（上の DANGER・ERROR）"
   echo "定義は $base から壊す形に変わっていない"
   exit 0
