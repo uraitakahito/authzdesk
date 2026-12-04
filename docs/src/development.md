@@ -29,7 +29,7 @@ mdbook build docs                                                  # この本�
 
 ## main を守る決まり
 
-GitHub の ruleset「myrule」（Settings → Rules → Rulesets）が、`main` への変更に、CI の `test`・`advisories`・`docs`・`fga`・`model`・`openfga` の 6 つが通っていることを求める。PR は、6 つが通るまで merge できない（`roster pr merge` も、通るまで断られる）。この ruleset には bypass できる人がいない（repo の admin も）ので、`main` への直の push も、6 つが通った commit でなければ止まる。workflow の job の名を変えた・PR で流れる job を足したら、ruleset の check の名も合わせて直す（合わないと、PR がいつまでも merge できない）。
+GitHub の ruleset「myrule」（Settings → Rules → Rulesets）が、`main` への変更に、CI の `test`・`advisories`・`docs`・`fga`・`model`・`openfga` の 6 つが通っていることを求め、`main` を消す・force push するのを止める。PR は、6 つが通るまで merge できない（`roster pr merge` も、通るまで断られる）。この ruleset には bypass できる人がいない（repo の admin も）ので、`main` への直の push も、6 つが通った commit でなければ止まる。workflow の job の名を変えた・PR で流れる job を足したら、ruleset の check の名も合わせて直す（合わないと、PR がいつまでも merge できない）。
 
 急ぎで通したい時（CI の外の障害で必須の check が通らない など）は、Product Manager が自分の terminal で ruleset を一時に止め、通したい 1 本を merge したら、すぐ戻す（止めている間は、どの PR も check 無しで merge できる、main を消す・force push する止めも外れる）。戻したら、3 行目で `active` が出るのを見る。担当の席からは打たない。
 
