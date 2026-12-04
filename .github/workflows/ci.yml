@@ -67,6 +67,8 @@ jobs:
       - run: ci/gen.sh --check
       # 定義が、定義の入った最新の release から壊す形に変わっていないか（smithy diff。DANGER 以上で落ちる）。
       - run: ci/gen.sh --diff
+      # その確かめが、壊す変わり（必須の項目を足す・型を替える・操作を外す）を本当に止めるか。
+      - run: ci/test-gen-diff.sh
       # 骨の中の、定義の例（httpRequestTests・httpResponseTests）から作った試験。
       - run: cargo test --locked -p authzdesk_sdk
   openfga:
