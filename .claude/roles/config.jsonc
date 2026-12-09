@@ -77,9 +77,12 @@
       // 機械を起こし直した後に、Product Manager の roster setup が起こす container（この順に起こす: Postgres → OpenFGA → authzdesk。
       // docs の「止める・起こし直す・版を上げる」）と、起こした後に確かめる URL（roster の docs-site の運用のページの
       // 「設定が宣言した container（段 8）」。t-cqm7）。OpenFGA の migrate の container は 1 度きりなので、ここに書かない。
-      // start の名は、上の match の「container start <名>」に在ること（roster が設定を読む時に確かめる）。
+      // start の名は、上の match で guard に守られていること（roster setup が guard と同じ当て方で見て、守りの外の名は起こさない）。
       "start": ["authzdesk-pg.box", "authzdesk-openfga.box", "authzdesk.box"],
       "healthz": "http://127.0.0.1:8805/healthz",
+      // roster setup が、authzdesk の container の版と、この repo の vX.Y.Z の tag の最も新しい物を比べ、古ければ注と docs の頁を出す（t-cqm7）。
+      // Postgres と OpenFGA は外の image なので比べない。
+      "version": { "container": "authzdesk.box", "docs": "https://uraitakahito.github.io/authzdesk/run.html#止める起こし直す版を上げる" },
     },
   },
 }
