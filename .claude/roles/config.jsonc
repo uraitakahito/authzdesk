@@ -74,6 +74,12 @@
         "container v delete authzdesk-pg-data*",
         "container v rm authzdesk-pg-data*",
       ],
+      // 機械を起こし直した後に、Product Manager の roster setup が起こす container（この順に起こす: Postgres → OpenFGA → authzdesk。
+      // docs の「止める・起こし直す・版を上げる」）と、起こした後に確かめる URL（roster の docs-site の運用のページの
+      // 「設定が宣言した container（段 8）」。t-cqm7）。OpenFGA の migrate の container は 1 度きりなので、ここに書かない。
+      // start の名は、上の match の「container start <名>」に在ること（roster が設定を読む時に確かめる）。
+      "start": ["authzdesk-pg.box", "authzdesk-openfga.box", "authzdesk.box"],
+      "healthz": "http://127.0.0.1:8805/healthz",
     },
   },
 }
