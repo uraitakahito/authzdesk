@@ -131,7 +131,8 @@ unzip -q -o "$zip" -d "$cache"
 now=$(date -u +%s)
 deps=$(jq -r '.maven.dependencies // [] | .[]' "$root/model/smithy-build.json") || ng "model/smithy-build.json を JSON として読めない"
 [ -n "$deps" ] || ng "model/smithy-build.json に Maven の依存が無い"
-aged="$cache/maven-aged"
+# 置き場の名に決まりの秒を入れる（CI は前の cache を戻すので、決まりを変えた時に前の印を使わないため。pagetray と同じ）。
+aged="$cache/maven-aged-$MIN_AGE_SECONDS"
 mkdir -p "$aged"
 for dep in $deps; do
   echo "$dep" | grep -Eqx '[a-zA-Z0-9._-]+:[a-zA-Z0-9._-]+:[0-9][a-zA-Z0-9._-]*' || ng "Maven の依存の形が違う: $dep"
@@ -141,7 +142,11 @@ for dep in $deps; do
   artifact=${rest%%:*}
   version=${rest#*:}
   pom="https://repo1.maven.org/maven2/$(echo "$group" | tr . /)/$artifact/$version/$artifact-$version.pom"
-  modified=$(curl -fsSI $CURL_RETRY "$pom" | tr -d '\r' | sed -n 's/^[Ll]ast-[Mm]odified: //p')
+  # 取り損ねた時は、最後に答えた host と code を出す（無いと pipe の終わりで黙って curl の 22 で落ち、何が断ったか分からない。
+  # hexascope の main で Maven Central が 429 を返した時がそうだった。t-24ys・台帳 #1327）。
+  where=$(curl -fsSI $CURL_RETRY -o "$work/pom-head" -w '%{urle.host} %{http_code}' "$pom") ||
+    ng "$dep の pom の見出しを取れない（最後に答えた host と code: ${where:-無し}）"
+  modified=$(tr -d '\r' <"$work/pom-head" | sed -n 's/^[Ll]ast-[Mm]odified: //p')
   [ -n "$modified" ] || ng "$dep の公開の時刻を読めない（${pom}）"
   if date -u -d "$modified" +%s >/dev/null 2>&1; then
     published=$(date -u -d "$modified" +%s)
