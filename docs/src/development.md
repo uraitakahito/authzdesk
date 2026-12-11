@@ -19,11 +19,13 @@ fga model test --tests fga/model.fga.yaml                          # 共通の m
 ci/gen.sh                                                          # 定義（model/）から server の骨（crates/authzdesk-sdk/）を作り直す（--check で同じかを見る。CI の job model）
 ci/gen.sh --diff                                                   # 定義が、定義の入った最新の release の tag から壊す形に変わっていないか（git の tag を読む。CI の job model。わざと壊す時は Cargo.toml の版の大きい数を上げる）
 ci/test-gen-diff.sh                                                # その確かめが、壊す変わり 3 つ（必須の項目を足す・型を替える・操作を外す）を止めるか（CI の job model）
-ci/gen.sh --lock                                                   # 生成器とその依存の jar の一覧（model/smithy-lock.json）を作り直す（model/smithy-build.json の Maven の物を替えた時。gen.sh はこの一覧の jar を取って sha1 を見、Smithy の CLI に Maven で依存を解かせない）
+ci/gen.sh --lock                                                   # 生成器とその依存の jar の一覧（model/smithy-lock.json）を作り直す（model/smithy-build.json の Maven の物か取り先を替えた時。gen.sh はこの一覧の jar を取って sha1 を見、Smithy の CLI に Maven で依存を解かせない）
 cargo test --locked -p authzdesk_sdk                               # 骨の中の、定義の例から作った試験
 cargo test --locked --workspace --exclude authzdesk_sdk -- --ignored   # 本物の OpenFGA に当てる試験（下の「結合の試験」。CI の job openfga）
 mdbook build docs                                                  # この本を作る
 ```
+
+Maven の物（pom の見出しと jar）の取り先は、`model/smithy-build.json` の `maven.repositories` の並び（1 番目が Google の Maven Central のミラー、2 番目が Maven Central）。`ci/gen.sh` はこの順に聞く。ミラーは Maven Central のような 429 を返さないが、写しが数時間遅れるので、まだ無い物（404）は Maven Central から取る。404 のほかで落ちた取り先は、その run の間はもう聞かない。jar の sha1 が一覧と違えば、次の取り先へは進まずに止まる。`ci/gen.sh` は終わりに、取り先ごとに取った jar の数を出す（t-24ys）。
 
 設定は環境変数（表は `crates/server/src/config.rs` の頭。サインインの物は「画面とサインイン」の「設定」）。`AUTHZDESK_LISTEN` は待ち受ける所（既定は `0.0.0.0:8080`）で、port を `0` にすると、空いた port を OS が選び、起きた時の記録の行（`authzdesk <版> listen=…`）に出る。
 

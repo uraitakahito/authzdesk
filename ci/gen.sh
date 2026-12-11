@@ -7,7 +7,8 @@
 #                       （版を上げてから、その版の tag を出すまでは、どの PR も比べない。版は release の直前の PR で上げる）
 #                       定義の入った tag がまだ無ければ、比べずに通す。pre-release の間は、まだ誰も使っていない形なので比べない
 #   ci/gen.sh --lock    生成器とその依存の jar の一覧（model/smithy-lock.json。smithy lock が書く）を作り直す。
-#                       model/smithy-build.json の Maven の依存を変えたら流し、一緒に commit する（Maven Central に聞く）
+#                       model/smithy-build.json の Maven の依存か取り先（.maven.repositories）を変えたら流し、一緒に commit する
+#                       （Smithy の CLI が、取り先の並びの順に聞く）
 # 要る物: curl（8.1 から。取り損ねの host を出すため）・unzip・jq・shasum か（sha256sum と sha1sum）・rustfmt（rustup。rust-toolchain.toml の版）。Smithy の CLI は JRE を同梱しているので、Java は要らない。
 # 生成器の版は model/smithy-build.json に書く。そこに名指した Maven の物は、公開から 2 日たっていなければ使わない
 # （crate と pnpm の待ちに合わせた物。名指した物だけを見て、それが引く物は見ない）。
@@ -35,8 +36,11 @@ MIN_AGE_SECONDS=$((2 * 24 * 60 * 60))
 # つなぎの一時の失敗（github.com や Maven Central への時間切れ）は、少し待って送り直す（AI-36 の台帳 #153）。
 # 送り直すのは時間切れ・429・5xx・つなぐ前の断り。404 などの書き違いは早く落とす（--retry-all-errors は使わない）。
 # 429（混んだ時の断り）は、送り直しの 25 秒ほどでは収まらないことがある。github.com の zip は、CI では認証を付けて取り
-# （下の fetch_smithy_cli）、Maven Central（token で上限は上がらない）は CI の cache に頼る。
+# （下の fetch_smithy_cli）、Maven の物は、429 を返さない Google のミラーに先に聞き（下の fetch_first）、CI の cache にも置く。
 CURL_RETRY="--retry 5 --retry-connrefused --retry-delay 5 --connect-timeout 20"
+# Maven の物（pom の見出しと jar）を取る時の、1 回の要求の上限の秒（繋がった後に答えない置き場で止まり続けないため。t-24ys）。
+POM_MAX_TIME=30
+JAR_MAX_TIME=120
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 out="$root/crates/authzdesk-sdk"
@@ -54,6 +58,41 @@ esac
 ng() {
   echo "NG: $*" >&2
   exit 1
+}
+# Maven の物の取り先の並び（model/smithy-build.json の .maven.repositories の url）。並びの順に聞き、取れなければ次へ進む（t-24ys）。
+# 1 番目は Google の Maven Central のミラー（429 を返さないが、写しが数時間遅れる）、2 番目は Maven Central（予備）。
+# 並びが無ければ止める（黙って Maven Central だけに戻さない）。
+repos=$(jq -r '.maven.repositories // [] | .[] | .url // ""' "$root/model/smithy-build.json") ||
+  ng "model/smithy-build.json を JSON として読めない"
+[ -n "$repos" ] || ng "model/smithy-build.json に Maven の取り先（.maven.repositories）が無い"
+for base in $repos; do
+  echo "$base" | grep -Eqx 'https://[A-Za-z0-9.-]+(/[A-Za-z0-9._-]+)*' || ng "Maven の取り先の形が違う: $base"
+done
+# fetch_first <出す file> <置き場の中の path> <上限の秒> [curl の旗…]: 取り先の並びを順に試す。
+# 取れたら、取れた host を fetched_host に置いて 0 を返す。404・送り直しの後も 429・5xx・時間切れなら、host と code の行を出して
+# 次の取り先へ進む。みな落ちたら、最後に答えた host と code を fetch_where に置いて 1 を返す。
+# 1 回の要求は上限の秒で切り、送り直しも上限の秒の内で止める（--retry-max-time）。答えない置き場で長く止まらないため。
+# 404（ミラーにまだ写っていない）のほかで落ちた取り先は、この run の間はもう聞かない（同じ置き場で、jar ごとに待たないため）。
+skipped_repos=" "
+fetch_first() {
+  local out=$1 path=$2 max=$3 base where
+  shift 3
+  fetch_where=
+  for base in $repos; do
+    case "$skipped_repos" in *" $base "*) continue ;; esac
+    if where=$(curl -fsSL $CURL_RETRY --max-time "$max" --retry-max-time "$max" "$@" -o "$out" -w '%{urle.host} %{http_code}' "$base/$path"); then
+      fetched_host=${where% *}
+      return 0
+    fi
+    fetch_where=$where
+    if [ "${where##* }" = 404 ]; then
+      echo "${where% *} で 404。次の取り先へ: $path" >&2
+    else
+      skipped_repos="$skipped_repos$base "
+      echo "${where% *} で ${where##* }。次の取り先へ（この run では、もう ${where% *} に聞かない）: $path" >&2
+    fi
+  done
+  return 1
 }
 sha256() { if command -v sha256sum >/dev/null; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi; }
 sha1() { if command -v sha1sum >/dev/null; then sha1sum "$1" | cut -d' ' -f1; else shasum -a 1 "$1" | cut -d' ' -f1; fi; }
@@ -141,13 +180,13 @@ for dep in $deps; do
   rest=${dep#*:}
   artifact=${rest%%:*}
   version=${rest#*:}
-  pom="https://repo1.maven.org/maven2/$(echo "$group" | tr . /)/$artifact/$version/$artifact-$version.pom"
+  pom="$(echo "$group" | tr . /)/$artifact/$version/$artifact-$version.pom"
   # 取り損ねた時は、最後に答えた host と code を出す（無いと pipe の終わりで黙って curl の 22 で落ち、何が断ったか分からない。
   # hexascope の main で Maven Central が 429 を返した時がそうだった。t-24ys・台帳 #1327）。
-  where=$(curl -fsSI $CURL_RETRY -o "$work/pom-head" -w '%{urle.host} %{http_code}' "$pom") ||
-    ng "$dep の pom の見出しを取れない（最後に答えた host と code: ${where:-無し}）"
+  fetch_first "$work/pom-head" "$pom" "$POM_MAX_TIME" -I ||
+    ng "$dep の pom の見出しを取れない（最後に答えた host と code: ${fetch_where:-無し}）"
   modified=$(tr -d '\r' <"$work/pom-head" | sed -n 's/^[Ll]ast-[Mm]odified: //p')
-  [ -n "$modified" ] || ng "$dep の公開の時刻を読めない（${pom}）"
+  [ -n "$modified" ] || ng "$dep の公開の時刻を読めない（${fetched_host} の ${pom}）"
   if date -u -d "$modified" +%s >/dev/null 2>&1; then
     published=$(date -u -d "$modified" +%s)
   else
@@ -171,6 +210,10 @@ fi
 # 無い物は ~/.m2 の cache にも残らないので、cache でも防げない（AI-66）。一覧の jar を取るのは cache に無い時だけで、取る物はみな在る。
 # 一覧が古いかは、名指した依存が一覧に在るかでだけ見る。依存を抜いた時も --lock で作り直す（抜いた jar が classpath に残るため）。
 [ -f "$lock" ] || ng "model/smithy-lock.json が無い（ci/gen.sh --lock で作る）"
+# 一覧の取り先の並びが、設定の並びと同じか（Smithy の CLI には依存を抜いた設定を渡すので、CLI の一覧の検査が働かない。t-24ys）。
+lock_repos=$(jq -r '.repositories // [] | .[]' "$lock") || ng "model/smithy-lock.json を JSON として読めない"
+[ "$lock_repos" = "$repos" ] ||
+  ng "model/smithy-lock.json の取り先の並びが、model/smithy-build.json と違う（ci/gen.sh --lock で作り直す）"
 for dep in $deps; do
   jq -e --arg d "$dep" '.artifacts | has($d)' "$lock" >/dev/null ||
     ng "$dep が model/smithy-lock.json に無い（model/smithy-build.json を変えたら ci/gen.sh --lock で作り直す）"
@@ -178,6 +221,7 @@ done
 artifacts=$(jq -r '.artifacts | to_entries[] | "\(.key) \(.value.sha1)"' "$lock") || ng "model/smithy-lock.json を JSON として読めない"
 [ -n "$artifacts" ] || ng "model/smithy-lock.json に jar が無い"
 jars="$cache/jars"
+: >"$work/fetched"
 classpath="$cli/lib/*"
 while read -r coord want_sha1; do
   echo "$coord" | grep -Eqx '[a-zA-Z0-9._-]+:[a-zA-Z0-9._-]+:[0-9][a-zA-Z0-9._-]*' || ng "model/smithy-lock.json の jar の形が違う: $coord"
@@ -190,16 +234,27 @@ while read -r coord want_sha1; do
   jar="$jars/$path"
   if [ ! -f "$jar" ] || [ "$(sha1 "$jar")" != "$want_sha1" ]; then
     mkdir -p "$(dirname "$jar")"
-    curl -fsSL $CURL_RETRY -o "$jar.part" "https://repo1.maven.org/maven2/$path" || {
+    fetch_first "$jar.part" "$path" "$JAR_MAX_TIME" || {
       rm -f "$jar.part"
-      ng "$coord の jar を取れない"
+      ng "$coord の jar を取れない（最後に答えた host と code: ${fetch_where:-無し}）"
     }
     mv "$jar.part" "$jar"
     got=$(sha1 "$jar")
-    [ "$got" = "$want_sha1" ] || ng "$coord の jar の sha1 が違う（${got}。$want_sha1 のはず）"
+    # sha1 が違えば、次の取り先へ落とさずに止める（404 と違い、中身の誤りか差し替えなので、人が見る）。
+    [ "$got" = "$want_sha1" ] || ng "$coord の jar の sha1 が違う（${fetched_host} から取った物が ${got}。$want_sha1 のはず）"
+    echo "$fetched_host" >>"$work/fetched"
   fi
   classpath="$classpath:$jar"
 done <<<"$artifacts"
+# 取った jar の数を、取り先ごとに出す（cache から使った物は数えない。後で予備に落ちた数を数えるため。t-24ys）。
+summary=
+for base in $repos; do
+  host=${base#https://}
+  host=${host%%/*}
+  n=$(grep -cx "$host" "$work/fetched" || true)
+  summary="$summary${summary:+ / }$host $n 個"
+done
+echo "jar を取った先: $summary"
 # Smithy の CLI には、model/smithy-build.json から Maven の依存を抜いた設定を渡し、jar は classpath に足して起こす。
 # 依存の無い設定では Maven で何も解かず、定義（trait など）と生成器を classpath の jar から読む。
 # maven の欄は消さずに依存だけを空にする。Smithy の CLI は、設定に maven の欄が在り SMITHY_DEPENDENCY_MODE が standard の時だけ、
