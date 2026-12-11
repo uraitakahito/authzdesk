@@ -58,12 +58,26 @@ jobs:
       # 生成器とその依存の jar（model/smithy-lock.json の一覧。ci/gen.sh が毎回 sha1 を見る）を cache に置き、毎回は取りに行かない（castlist と同じ）。
       # Smithy の CLI には Maven で依存を解かせないので、~/.m2 は使わない（AI-66）。
       # zip は今は CI の token を付けて取る（下の ci/gen.sh --check の段。t-24ys）が、Maven Central（pom・jar）は token で上限が上がらないので、cache は要る。
+      # cache の key の頭に Smithy の版を入れる（下の restore-keys で、同じ版の cache だけを戻すため。pagetray と同じ）。
+      - name: Smithy の版を読む
+        id: smithy
+        run: |
+          version=$(sed -n 's/^SMITHY_VERSION=//p' ci/gen.sh)
+          [[ "$version" =~ ^[0-9]+(\.[0-9]+)*$ ]] || { echo "::error::ci/gen.sh の SMITHY_VERSION= の行を読めない（${version}）"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cache/authzdesk-smithy
             !~/.cache/authzdesk-smithy/*/smithy-cli-*
-          key: smithy-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('ci/gen.sh', 'model/smithy-build.json', 'model/smithy-lock.json') }}
+          key: smithy-${{ runner.os }}-${{ runner.arch }}-${{ steps.smithy.outputs.version }}-${{ hashFiles('ci/gen.sh', 'model/smithy-build.json', 'model/smithy-lock.json') }}
+          # key が当たらない時（ci/gen.sh を変えた時）は、同じ Smithy の版の前の cache から戻す。無いと、公開の時刻を Maven Central に
+          # 聞き直し、runner の IP ごとの上限で 429 を返されて落ちる（t-24ys・台帳 #1327。#128 の merge の後の main）。
+          # 前の cache の物を使ってよい: 置き場は Smithy の版と機械ごとで、その下も依存の座標ごとに分かれ（maven-aged-<決まりの秒>/<依存>・
+          # jars/<Maven の path>）、gen.sh が毎回 zip の digest と jar の sha1 を見る。公開から 2 日の印は古くならない。
+          # Smithy の版を上げた時は戻さない（置き場が替わり、前の物は使えないのに、zip を運ぶことになる）。
+          restore-keys: |
+            smithy-${{ runner.os }}-${{ runner.arch }}-${{ steps.smithy.outputs.version }}-
       # 定義（model/）から作った骨（crates/authzdesk-sdk/）が、入れてある物と同じか。
       # Smithy の CLI の zip を、認証を付けて releases API から取らせる（gen.sh の fetch_smithy_cli。認証の無い取りは混むと 429 で断られる。
       # t-24ys・台帳 #1322）。token はこの段にだけ渡す（job 全体には付けない。後の段は、この段が置いた zip を使い、取りに行かない）。
