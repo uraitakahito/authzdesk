@@ -8,7 +8,7 @@
 #                       定義の入った tag がまだ無ければ、比べずに通す。pre-release の間は、まだ誰も使っていない形なので比べない
 #   ci/gen.sh --lock    生成器とその依存の jar の一覧（model/smithy-lock.json。smithy lock が書く）を作り直す。
 #                       model/smithy-build.json の Maven の依存を変えたら流し、一緒に commit する（Maven Central に聞く）
-# 要る物: curl・unzip・jq・shasum か（sha256sum と sha1sum）・rustfmt（rustup。rust-toolchain.toml の版）。Smithy の CLI は JRE を同梱しているので、Java は要らない。
+# 要る物: curl（8.1 から。取り損ねの host を出すため）・unzip・jq・shasum か（sha256sum と sha1sum）・rustfmt（rustup。rust-toolchain.toml の版）。Smithy の CLI は JRE を同梱しているので、Java は要らない。
 # 生成器の版は model/smithy-build.json に書く。そこに名指した Maven の物は、公開から 2 日たっていなければ使わない
 # （crate と pnpm の待ちに合わせた物。名指した物だけを見て、それが引く物は見ない）。
 # 生成器とその依存の jar は、model/smithy-lock.json の一覧（版と sha1）のとおりに取って確かめ、Smithy の CLI に classpath で渡す
@@ -33,7 +33,9 @@ sha_for() {
 }
 MIN_AGE_SECONDS=$((2 * 24 * 60 * 60))
 # つなぎの一時の失敗（github.com や Maven Central への時間切れ）は、少し待って送り直す（AI-36 の台帳 #153）。
-# 送り直すのは時間切れ・5xx・つなぐ前の断り。404 などの書き違いは早く落とす（--retry-all-errors は使わない）。
+# 送り直すのは時間切れ・429・5xx・つなぐ前の断り。404 などの書き違いは早く落とす（--retry-all-errors は使わない）。
+# 429（混んだ時の断り）は、送り直しの 25 秒ほどでは収まらないことがある。github.com の zip は、CI では認証を付けて取り
+# （下の fetch_smithy_cli）、Maven Central（token で上限は上がらない）は CI の cache に頼る。
 CURL_RETRY="--retry 5 --retry-connrefused --retry-delay 5 --connect-timeout 20"
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -56,6 +58,48 @@ ng() {
 sha256() { if command -v sha256sum >/dev/null; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi; }
 sha1() { if command -v sha1sum >/dev/null; then sha1sum "$1" | cut -d' ' -f1; else shasum -a 1 "$1" | cut -d' ' -f1; fi; }
 
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+# zip を取る。CI で GITHUB_TOKEN が在れば、認証を付けて releases API から取る（t-24ys。台帳 #1322）。
+# 認証の無い github.com への要求は出どころの IP で数えられ、runner は IP を分け合うので、混むと 429 で断られる（roster・pagetray
+# の CI で見た。台帳 #1306。断った host は確かめていない。次に落ちたら、curl_zip が出す host で見分ける。転送先の置き場が
+# 断っていたなら、token では直らない）。
+# token は CI（GITHUB_ACTIONS が true）でだけ GITHUB_TOKEN から読む（手元の shell にほかの用の token があっても、api.github.com へ
+# 送らない）。命令の行に書かず、$work（終わりに消す）の中の file から -H @ で渡す（ps にも log にも出さない）。API が返す
+# asset の転送先（置き場の host）へは、host が替わるので curl が Authorization を送らない（--location-trusted は使わない）。
+# token が無い時（手元）は、認証なしで取る。API が断った時は、認証なしへ戻さずに落とす（黙って戻すと、CI の token の
+# 道が壊れても気づかない）。取った後の digest の確かめは、どちらの道でも同じ。
+# zip を取り損ねた時は、最後に答えた host と状態の code を出す（429 を返したのが github.com・api.github.com か、転送先の
+# 置き場か、を次に見分けるため。転送先の URL は署名の query を持つので、全体は出さない）。
+curl_zip() {
+  local where
+  where=$(curl -fsSL $CURL_RETRY -w '%{urle.host} %{http_code}' "$@") ||
+    ng "Smithy の CLI の zip を取れない（最後に答えた host と code: ${where:-無し}）"
+}
+fetch_smithy_cli() {
+  local out=$1 token="" auth release code hint="" asset
+  [ "${GITHUB_ACTIONS:-}" != true ] || token=${GITHUB_TOKEN:-}
+  if [ -z "$token" ]; then
+    curl_zip -o "$out" "https://github.com/smithy-lang/smithy/releases/download/$SMITHY_VERSION/smithy-cli-$platform.zip"
+    return
+  fi
+  auth="$work/github-auth"
+  release="$work/github-release.json"
+  (umask 077 && printf 'Authorization: Bearer %s\n' "$token" >"$auth")
+  if ! code=$(curl -fsSL $CURL_RETRY -H "@$auth" -H 'Accept: application/vnd.github+json' -w '%{http_code}' -o "$release" \
+    "https://api.github.com/repos/smithy-lang/smithy/releases/tags/$SMITHY_VERSION"); then
+    [ "$code" != 401 ] || hint="。token が断られた。step の GITHUB_TOKEN を見る"
+    ng "Smithy の $SMITHY_VERSION の release を GitHub の API で読めない（api.github.com が答えた code: ${code:-無し}${hint}）"
+  fi
+  asset=$(jq -r --arg name "smithy-cli-$platform.zip" '[.assets[] | select(.name == $name) | .url] | if length == 1 then .[0] else "" end' "$release")
+  # token を渡すのは GitHub の API の asset だけ（API の答えが思わぬ URL を返しても、そこへは送らない）。
+  case "$asset" in
+    https://api.github.com/repos/smithy-lang/smithy/releases/assets/*) ;;
+    *) ng "Smithy の $SMITHY_VERSION の release に smithy-cli-$platform.zip の asset が無い" ;;
+  esac
+  curl_zip -H "@$auth" -H 'Accept: application/octet-stream' -o "$out" "$asset"
+  rm -f "$auth"
+}
 # 1. Smithy の CLI を取る（版と digest を確かめ、cache に置く）。
 os=$(uname -s | tr '[:upper:]' '[:lower:]')
 arch=$(uname -m)
@@ -71,7 +115,7 @@ zip="$cache/cli.zip"
 if [ ! -f "$zip" ] || [ "$(sha256 "$zip")" != "$want" ]; then
   rm -rf "$cache"
   mkdir -p "$cache"
-  curl -fsSL $CURL_RETRY -o "$zip" "https://github.com/smithy-lang/smithy/releases/download/$SMITHY_VERSION/smithy-cli-$platform.zip"
+  fetch_smithy_cli "$zip"
   got=$(sha256 "$zip")
   [ "$got" = "$want" ] || ng "Smithy の CLI の digest が違う（${got}。$want のはず）"
 fi
@@ -150,8 +194,6 @@ while read -r coord want_sha1; do
   fi
   classpath="$classpath:$jar"
 done <<<"$artifacts"
-work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
 # Smithy の CLI には、model/smithy-build.json から Maven の依存を抜いた設定を渡し、jar は classpath に足して起こす。
 # 依存の無い設定では Maven で何も解かず、定義（trait など）と生成器を classpath の jar から読む。
 # maven の欄は消さずに依存だけを空にする。Smithy の CLI は、設定に maven の欄が在り SMITHY_DEPENDENCY_MODE が standard の時だけ、

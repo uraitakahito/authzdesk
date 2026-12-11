@@ -57,6 +57,7 @@ jobs:
       # Smithy の CLI の zip（版と digest を ci/gen.sh が固め、毎回 digest を見る）・公開から 2 日たったと見た依存の印・
       # 生成器とその依存の jar（model/smithy-lock.json の一覧。ci/gen.sh が毎回 sha1 を見る）を cache に置き、毎回は取りに行かない（castlist と同じ）。
       # Smithy の CLI には Maven で依存を解かせないので、~/.m2 は使わない（AI-66）。
+      # zip は今は CI の token を付けて取る（下の ci/gen.sh --check の段。t-24ys）が、Maven Central（pom・jar）は token で上限が上がらないので、cache は要る。
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -64,7 +65,11 @@ jobs:
             !~/.cache/authzdesk-smithy/*/smithy-cli-*
           key: smithy-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('ci/gen.sh', 'model/smithy-build.json', 'model/smithy-lock.json') }}
       # 定義（model/）から作った骨（crates/authzdesk-sdk/）が、入れてある物と同じか。
+      # Smithy の CLI の zip を、認証を付けて releases API から取らせる（gen.sh の fetch_smithy_cli。認証の無い取りは混むと 429 で断られる。
+      # t-24ys・台帳 #1322）。token はこの段にだけ渡す（job 全体には付けない。後の段は、この段が置いた zip を使い、取りに行かない）。
       - run: ci/gen.sh --check
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
       # 定義が、定義の入った最新の release から壊す形に変わっていないか（smithy diff。DANGER 以上で落ちる）。
       - run: ci/gen.sh --diff
       # その確かめが、壊す変わり（必須の項目を足す・型を替える・操作を外す）を本当に止めるか。
