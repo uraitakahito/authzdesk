@@ -91,7 +91,8 @@ fetch_smithy_cli() {
     [ "$code" != 401 ] || hint="。token が断られた。step の GITHUB_TOKEN を見る"
     ng "Smithy の $SMITHY_VERSION の release を GitHub の API で読めない（api.github.com が答えた code: ${code:-無し}${hint}）"
   fi
-  asset=$(jq -r --arg name "smithy-cli-$platform.zip" '[.assets[] | select(.name == $name) | .url] | if length == 1 then .[0] else "" end' "$release")
+  asset=$(jq -r --arg name "smithy-cli-$platform.zip" '[.assets[] | select(.name == $name) | .url] | if length == 1 then .[0] else "" end' "$release") ||
+    ng "Smithy の $SMITHY_VERSION の release の答えを jq で読めない（jq が無いか、api.github.com の答えが JSON でない）"
   # token を渡すのは GitHub の API の asset だけ（API の答えが思わぬ URL を返しても、そこへは送らない）。
   case "$asset" in
     https://api.github.com/repos/smithy-lang/smithy/releases/assets/*) ;;
