@@ -723,7 +723,7 @@ async fn 書く道は_origin_を必須にし_sec_fetch_site_と_csrf_の_token_�
             send_form(Some(ORIGIN), Some("cross-site"), s.csrf.clone()),
         ),
         (
-            "Sec-Fetch-Site: same-site（同じ機械の別の口）",
+            "Sec-Fetch-Site: same-site（同じ host の別の口）",
             send_form(Some(ORIGIN), Some("same-site"), s.csrf.clone()),
         ),
         (

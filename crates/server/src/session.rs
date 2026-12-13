@@ -37,7 +37,7 @@ impl Session {
 }
 
 /// 要求の cookie から、session の id を読む（乱数の id の形の物だけ）。
-/// 同じ名の cookie が 2 つ以上来たら、どれも使わない（同じ機械の別の口の頁が、Path を長くして置いた cookie を
+/// 同じ名の cookie が 2 つ以上来たら、どれも使わない（同じ host の別の口の頁が、Path を長くして置いた cookie を
 /// 先に送らせる形（cookie tossing）を塞ぐ。サインインし直しになる）。
 pub fn cookie_id(headers: &HeaderMap) -> Option<String> {
     let mut values = headers

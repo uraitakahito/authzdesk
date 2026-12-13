@@ -145,7 +145,7 @@ os=$(uname -s | tr '[:upper:]' '[:lower:]')
 arch=$(uname -m)
 [ "$arch" = arm64 ] && arch=aarch64
 platform="$os-$arch"
-want=$(sha_for "$platform") || ng "Smithy の CLI の無い機械: $platform"
+want=$(sha_for "$platform") || ng "Smithy の CLI の無い platform: $platform"
 cache="${XDG_CACHE_HOME:-$HOME/.cache}/authzdesk-smithy/$SMITHY_VERSION-$platform"
 cli="$cache/smithy-cli-$platform"
 smithy="$cli/bin/smithy"

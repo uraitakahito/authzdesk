@@ -255,7 +255,7 @@ structure Unauthorized {
     values: ErrorValues
 }
 
-/// 受けない要求。authzdesk を動かす機械の外からの名（`Host`）・よその site のページからの書く要求（守りの層）・
+/// 受けない要求。`Host` が 127.0.0.1・localhost でない要求・よその site のページからの書く要求（守りの層）・
 /// 資格の使い手のでない区分（`errors.foreignArea`）を断る。
 @error("client")
 @httpError(403)

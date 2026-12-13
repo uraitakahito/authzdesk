@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # 公開する字（README・CHANGELOG・本の docs/src）と、画面や答えの字を持つ code（crates/*/src）に、
-# 読む人の機械や、ある人の手元を前提にした言い方と、兄弟の画面でやめた呼び方が無いかを見る。
-# authzdesk はだれの機械でも動かせる物として公開するので、「この Mac」のように 1 台を指す字や、ある人の home の path を書かない。
+# 読む人の環境や、ある人の手元を前提にした言い方と、兄弟の画面でやめた呼び方が無いかを見る。
+# authzdesk はだれの環境でも動かせる物として公開するので、「この Mac」のように 1 台を指す字や、ある人の home の path を書かない。
 # 呼び方は、兄弟（castlist・callboard）の画面で決まった字にそろえる（callboard の ci/check-wording.sh と同じ決まり）:
 # 鍵と値の組（labels）は「ラベル」（前の呼び方の「札」は書かない）。
-# 見る形: 語の Mac（macOS は当てない）・/Users/<名>・札
+# 見る形: 語の Mac（macOS は当てない）・/Users/<名>・札・コンピューターを指す「機械」（を動かす機械・この機械・同じ機械・
+# 機械の中・外・負荷。CHANGELOG.md のほか）
 # 1 つでも当たれば、file と行を出して exit 1。見る file を読めない時も exit 1（黙って通さない）。
 # 使い方: ci/check-wording.sh [path…]（既定は README.md・CHANGELOG.md・docs/src・crates/core/src・crates/server/src・crates/cli/src）
 # crate を足す時は、その src も既定に足す。生成した crate は見ない。
@@ -34,11 +35,30 @@ fi
 status=0
 grep -HnE '(^|[^A-Za-z])Mac([^A-Za-z]|$)|/Users/[A-Za-z]|札' "${files[@]}" >&2 || status=$?
 if [ "$status" -eq 0 ]; then
-  echo "NG: 公開する字に、1 台の機械やある人の手元を指す言い方か、前の呼び方（「札」）がある（上の行）。「authzdesk を動かす機械」「host」のように、どの機械でも通じる言い方にし、鍵と値の組は「ラベル」と書く" >&2
+  echo "NG: 公開する字に、1 台の環境やある人の手元を指す言い方か、前の呼び方（「札」）がある（上の行）。「authzdesk を動かす環境」「host」のように、どの環境でも通じる言い方にし、鍵と値の組は「ラベル」と書く" >&2
   exit 1
 fi
 if [ "$status" -ne 1 ]; then
   echo "NG: 見る file を読めなかった（grep の終了コード $status）" >&2
   exit 1
 fi
-echo "ok: 公開する字に、1 台の機械やある人の手元を指す言い方と、前の呼び方（「札」）は無い"
+# コンピューターを指す「機械」（「を動かす機械」「この機械」「同じ機械」「機械の中・外・負荷」）は、CHANGELOG.md のほかの
+# file で見る（出した版の記録は書き替えない。t-3xtr）。製品の動く所は「authzdesk を動かす環境」、起こし直す所と
+# 127.0.0.1 の内外は「host」と書く。「機械の token」（OAuth の言葉）のような、人の手でない意味の「機械」は当てない。
+source_files=()
+for f in "${files[@]}"; do
+  [ "$(basename "$f")" = CHANGELOG.md ] || source_files+=("$f")
+done
+if [ "${#source_files[@]}" -gt 0 ]; then
+  status=0
+  grep -HnE 'を動かす機械|この機械|同じ機械|機械の(中|外|負荷)' "${source_files[@]}" >&2 || status=$?
+  if [ "$status" -eq 0 ]; then
+    echo "NG: 公開する字に、コンピューターを指す「機械」（「を動かす機械」「この機械」「同じ機械」「機械の中・外・負荷」）がある（上の行）。「authzdesk を動かす環境」「host」「host の中・外」「負荷」のように、どの環境でも通じる言い方にする" >&2
+    exit 1
+  fi
+  if [ "$status" -ne 1 ]; then
+    echo "NG: 見る file を読めなかった（grep の終了コード $status）" >&2
+    exit 1
+  fi
+fi
+echo "ok: 公開する字に、1 台の環境やある人の手元を指す言い方と、前の呼び方（「札」）と、コンピューターを指す「機械」は無い"

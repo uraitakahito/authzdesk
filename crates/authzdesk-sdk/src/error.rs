@@ -3,7 +3,7 @@
 /// Each variant represents an error that can occur for the `GetHealth` operation.
 #[derive(::std::fmt::Debug)]
 pub enum GetHealthError {
-    /// 受けない要求。authzdesk を動かす機械の外からの名（`Host`）・よその site のページからの書く要求（守りの層）・ 資格の使い手のでない区分（`errors.foreignArea`）を断る。
+    /// 受けない要求。`Host` が 127.0.0.1・localhost でない要求・よその site のページからの書く要求（守りの層）・ 資格の使い手のでない区分（`errors.foreignArea`）を断る。
     Forbidden(crate::error::Forbidden),
     /// 本文が上限より大きい（守りの層）。
     PayloadTooLarge(crate::error::PayloadTooLarge),
@@ -74,7 +74,7 @@ pub enum CheckError {
     ValidationException(crate::error::ValidationException),
     /// 資格（`Authorization: Bearer &lt;使い手の鍵&gt;`）が無い・違う。
     Unauthorized(crate::error::Unauthorized),
-    /// 受けない要求。authzdesk を動かす機械の外からの名（`Host`）・よその site のページからの書く要求（守りの層）・ 資格の使い手のでない区分（`errors.foreignArea`）を断る。
+    /// 受けない要求。`Host` が 127.0.0.1・localhost でない要求・よその site のページからの書く要求（守りの層）・ 資格の使い手のでない区分（`errors.foreignArea`）を断る。
     Forbidden(crate::error::Forbidden),
     /// 本文が上限より大きい（守りの層）。
     PayloadTooLarge(crate::error::PayloadTooLarge),
@@ -169,7 +169,7 @@ pub enum CheckBatchError {
     ValidationException(crate::error::ValidationException),
     /// 資格（`Authorization: Bearer &lt;使い手の鍵&gt;`）が無い・違う。
     Unauthorized(crate::error::Unauthorized),
-    /// 受けない要求。authzdesk を動かす機械の外からの名（`Host`）・よその site のページからの書く要求（守りの層）・ 資格の使い手のでない区分（`errors.foreignArea`）を断る。
+    /// 受けない要求。`Host` が 127.0.0.1・localhost でない要求・よその site のページからの書く要求（守りの層）・ 資格の使い手のでない区分（`errors.foreignArea`）を断る。
     Forbidden(crate::error::Forbidden),
     /// 本文が上限より大きい（守りの層）。
     PayloadTooLarge(crate::error::PayloadTooLarge),
@@ -256,7 +256,7 @@ impl ::std::convert::From<crate::error::Unavailable> for crate::error::CheckBatc
     }
 }
 
-/// 受けない要求。authzdesk を動かす機械の外からの名（`Host`）・よその site のページからの書く要求（守りの層）・ 資格の使い手のでない区分（`errors.foreignArea`）を断る。
+/// 受けない要求。`Host` が 127.0.0.1・localhost でない要求・よその site のページからの書く要求（守りの層）・ 資格の使い手のでない区分（`errors.foreignArea`）を断る。
 #[derive(::std::clone::Clone, ::std::cmp::Eq, ::std::cmp::PartialEq, ::std::fmt::Debug)]
 pub struct Forbidden {
     #[allow(missing_docs)] // documentation missing in model
