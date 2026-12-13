@@ -25,7 +25,7 @@ image は public で、だれでも取って中を見られる。**出すのは 
 |---|---|---|
 | GitHub Pages を GitHub Actions から出す | Settings → Pages → Build and deployment → Source を「GitHub Actions」に | docs の workflow の job `deploy` が落ち、本が出ない |
 | `github-pages` の環境に、tag `v*` からの deploy を許す | Settings → Environments → `github-pages` → Deployment branches and tags に、tag の決まり `v*` を足す（段 1a の後に入れてあり、確かめてある） | tag の push で動いた job `deploy` が、環境の決まりで断られる |
-| ghcr.io の package が公開か | 初めの release の後に、repo の Packages → `authzdesk` → Package settings の visibility を見る。public でなければ public に替える（Product Manager がする。CAPTURE-509 の CI が login 無しで引くため） | login の無い機械と、ほかの repo の CI の pull が断られる |
+| ghcr.io の package が公開か | 初めの release の後に、repo の Packages → `authzdesk` → Package settings の visibility を見る。public でなければ public に替える（Product Manager がする。CAPTURE-509 の CI が login 無しで引くため） | login の無い環境と、ほかの repo の CI の pull が断られる |
 
 - release の workflow が要る権限（`packages: write`・`contents: write`）は、workflow の file が job ごとに書いている。repo の設定で足す物は無い。
 - main を守る ruleset に必須の check を足す時は、CI の job の名（`test`・`fga`・`model`・`openfga`・`image`・`advisories`・`docs`）で選ぶ。

@@ -22,7 +22,7 @@ bench/ceiling.sh <結果を置く folder>
 - 使い捨ての container（名は `authzdesk-bench-*`・network `authzdesk-bench`）で、Postgres 17 と OpenFGA v1.10.2 を起こす。共有の環境（`authzdesk.box` など）には当てない。終わったら消す。
 - 組 100・区分 1,000・関係の組 9,300 を書く（`bench/seed.py`）。check の本文 2 万行で鍵を散らし、許すと許さないを混ぜる。一貫は authzdesk が使う `HIGHER_CONSISTENCY`。
 - 同じ network の Linux の container から、oha（版と digest を固める）で OpenFGA の check を直に投げる（host の中継を通さない）。並び 1・50・200 と、目当ての形（並び 50・1,000 件/秒を一定に）と、1,000・5,000・10,000 件/秒を一定に（並び 200）。1 回 20 秒。
-- container の `-c`・`-m` は環境変数で替えられる（既定は OpenFGA・Postgres・oha とも 4 CPU・1 GB）。結果の `summary.txt` の頭に、大きさと、使った image の digest と oha の版が出る。回ごとの行に、その回の始めと終わりの load average が出る。数は、そのとき同じ機械で動いていたほかの仕事に左右されるので、load average と一緒に読む。
+- container の `-c`・`-m` は環境変数で替えられる（既定は OpenFGA・Postgres・oha とも 4 CPU・1 GB）。結果の `summary.txt` の頭に、大きさと、使った image の digest と oha の版が出る。回ごとの行に、その回の始めと終わりの load average が出る。数は、そのとき並んで動いていたほかの仕事に左右されるので、load average と一緒に読む。
 - 200 でない答えか、つなぎの誤り（時間切れ・切られた）が混ざった回は `INVALID` と出る（数えない）。関係の組を 9,300 みな書けなかった時・待ちが尽きた時は、測らずに止まる。
 - 前の回の残り（`authzdesk-bench-*` の container か network）が在ると、消さずに止まる。自分の残りなら、名を書いて消してから流し直す。
 - 要る物: Apple の container・`fga`（OpenFGA の CLI）・`python3`・`curl`・`gh`。口は seed に `127.0.0.1:18851` を使う（`HOST_PORT` で替えられる）。作業の folder は `/private/tmp/authzdesk-bench`。
@@ -31,7 +31,7 @@ OpenFGA の形は、試した中で一番速かった物（問いごとの log �
 
 ## 測った数（段 1c・2026-11-29）
 
-10 CPU の機械で、ほかの仕事（dev の stack・browser など）も動いていた。load average は、手で控えた所だけを書いた（— は控えていない）。OpenFGA・Postgres・oha は、みな `-c 4 -m 1G`（t2 だけ OpenFGA を `-c 8 -m 2G`）。
+10 CPU の環境で、ほかの仕事（dev の stack・browser など）も動いていた。load average は、手で控えた所だけを書いた（— は控えていない）。OpenFGA・Postgres・oha は、みな `-c 4 -m 1G`（t2 だけ OpenFGA を `-c 8 -m 2G`）。
 
 t1〜t5 は、`bench/ceiling.sh` を書く前に、同じ形（同じ image・data・本文・oha の旗）を手で打って取った。t6 は `bench/ceiling.sh` で取った。t1 の形（script の既定）は、段 6 の前の空いた時に、script で取り直して足す。
 
@@ -43,14 +43,14 @@ t1〜t5 は、`bench/ceiling.sh` を書く前に、同じ形（同じ image・da
 | t3 | t1 を 2 台に配る | — | 5,809/秒・p99 24 ms | 3,873/秒・p99 135 ms | 7,198/秒・p99 5.6 秒 | 36 → 39 |
 | t4 | datastore を SQLite に | 1,449/秒・p99 1.8 ms | 1,638/秒・p99 249 ms | 1,827/秒・p99 382 ms | 1,991/秒・p99 15.9 秒 | 終わり 8 |
 | t5 | t1 をもう 1 度 | 1,046/秒・p99 3.8 ms | 9,483/秒・p99 15 ms | 8,648/秒・p99 55 ms | 7,151/秒・p99 5.7 秒 | 7 → 9 |
-| t6 | t1 を `bench/ceiling.sh` で（機械がひどく混んだ時。load average 48→94） | 420/秒・p99 6.9 ms | 3,334/秒・p99 49 ms | 2,671/秒・p99 185 ms | 2,348/秒・p99 15 秒 | 48 → 94 |
+| t6 | t1 を `bench/ceiling.sh` で（負荷がひどく高い時。load average 48→94） | 420/秒・p99 6.9 ms | 3,334/秒・p99 49 ms | 2,671/秒・p99 185 ms | 2,348/秒・p99 15 秒 | 48 → 94 |
 
 t5 で一定の数を下げると、1,000 件/秒は p99 7.1 ms（p50 1.1 ms）、5,000 件/秒は p99 25 ms（p50 1.2 ms）。
 
 - OpenFGA が受けられるのは、1 秒に 9,500 件ほど。1 万件/秒を一定に投げると待ちが積もる。
-- 一番重いのは OpenFGA で、CPU 4 を使い切っていた（Postgres は 2.4 CPU ほど）。CPU を 8 にしても、2 台に配っても速くならなかった。この機械では、CPU を足してもほかの仕事と取り合いになる。
+- 一番重いのは OpenFGA で、CPU 4 を使い切っていた（Postgres は 2.4 CPU ほど）。CPU を 8 にしても、2 台に配っても速くならなかった。この環境では、CPU を足してもほかの仕事と取り合いになる。
 - SQLite は、Postgres の 5 分の 1 ほどに遅い。
-- 機械が混むと、数は大きく落ちる。t6 は、ほかの仕事（別の課題の container が CPU 4 を使い切り、Rust の build も並んでいた）と重なり、1,000 件/秒でも p99 80 ms だった（t5 は 7.1 ms）。目当てを確かめる測り（段 6）は、機械が空いている時に、load average と一緒に取る。
+- 負荷が高いと、数は大きく落ちる。t6 は、ほかの仕事（別の課題の container が CPU 4 を使い切り、Rust の build も並んでいた）と重なり、1,000 件/秒でも p99 80 ms だった（t5 は 7.1 ms）。目当てを確かめる測り（段 6）は、負荷が低い時に、load average と一緒に取る。
 
 ## authzdesk の通しを測る（段 6）
 
@@ -58,7 +58,7 @@ t5 で一定の数を下げると、1,000 件/秒は p99 7.1 ms（p50 1.1 ms）�
 bench/through.sh <結果を置く folder>
 ```
 
-- **TPM と決めた空いた時に流す**（ほかの課題の container・build と重ねない）。数は同じ機械のほかの仕事に大きく左右される（上の t6）。回ごとの load average が `summary.txt` に残るので、数と一緒に読む。
+- **TPM と決めた空いた時に流す**（ほかの課題の container・build と重ねない）。数は同じ環境のほかの仕事に大きく左右される（上の t6）。回ごとの load average が `summary.txt` に残るので、数と一緒に読む。
 - 使い捨ての container（名は `authzdesk-bench-*`・network `authzdesk-bench`・volume `authzdesk-bench-appdata`）で、Postgres 17 と OpenFGA v1.10.2（天井の測りと同じ形と旗）と、release の authzdesk の image（`ghcr.io/uraitakahito/authzdesk:v0.1.0` を digest で取る。手元では作らない）を起こす。共有の環境には当てない。終わったら container と volume と network を消す。
 - OpenFGA には天井の測りと同じ data（組 100・区分 1,000・関係の組 9,300）を書く。authzdesk には、使い手 `webcapture`（`--subjects people`）と、その鍵だけを登録する（判定の API が要るのは資格だけで、区分の使い手は名の頭で決まる）。鍵は回ごとに使い捨ての DB で出し、作業の folder の file（`600`）にだけ置く（画面にも `summary.txt` にも出さない）。サインインの設定は渡さない（画面は出さない）。
 - 本文は `/api/check` の形（`{"subject":"user:idp/…","relation":"can_view|can_edit|can_manage","area":"webcapture/t###/a#"}`）で 2 万行。問いの並びは天井の測りと同じ（`bench/seed.py --through`）。
@@ -70,7 +70,7 @@ bench/through.sh <結果を置く folder>
 
 ### 測った数（段 6）
 
-2026-11-29 09:07〜09:12（JST）。TPM 担当が、ほかの課題の container の試験・build・e2e を止めた窓（dev の stack と共有の環境は動いたまま）。authzdesk は v0.1.0 の image（digest `sha256:ac06a7ae…a4652b`）。OpenFGA・Postgres・authzdesk・oha の container は、みな `-c 4 -m 1G`。10 CPU の機械。始めた時の load average 5.63、終えた時 14.43（測りの container 自身の分を含む）。
+2026-11-29 09:07〜09:12（JST）。TPM 担当が、ほかの課題の container の試験・build・e2e を止めた窓（dev の stack と共有の環境は動いたまま）。authzdesk は v0.1.0 の image（digest `sha256:ac06a7ae…a4652b`）。OpenFGA・Postgres・authzdesk・oha の container は、みな `-c 4 -m 1G`。10 CPU の環境。始めた時の load average 5.63、終えた時 14.43（測りの container 自身の分を含む）。
 
 **目当て ⑩: PASS**（③ `host-q1000c50`: 1,000 件/秒・p99 4.49 ms・p50 1.55 ms・みな 200・誤り無し）。
 

@@ -21,7 +21,7 @@ use http_body_util::{BodyExt, LengthLimitError, Limited};
 use crate::errors::{Text, reply};
 use crate::{BODY_LIMIT, CSP};
 
-/// host（authzdesk を動かす機械）の中からの要求だけを受ける。
+/// host（authzdesk を動かす環境）の中からの要求だけを受ける。
 /// - `Host` が 127.0.0.1・localhost でなければ断る（外の site が名前を付け替えて届ける要求を防ぐ）。
 /// - `GET`・`HEAD` のほかの要求に `Origin` が付いていて、それが authzdesk 自身の origin（`http://` と `Host` の値）で
 ///   なければ 403（よその site のページからは書かせない）。`Origin` の無い要求（使い手の process・`curl`）は通す。
