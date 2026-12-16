@@ -26,8 +26,8 @@ url=http://127.0.0.1:$port
 tmp=$(mktemp -d)
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(dirname "$here")
-# openfga/openfga:v1.10.2 の manifest list の digest（ci.yml の job openfga と同じ）。
-openfga_image=openfga/openfga:v1.10.2@sha256:5f53b133cb310f9014c4f85b702ce488b8fbd625933b86de0c54365e9f5e9139
+# openfga/openfga:v1.10.2 の manifest list の digest（取り先も digest も、ci.yml の job openfga と同じ）。
+openfga_image=ghcr.io/openfga/openfga:v1.10.2@sha256:5f53b133cb310f9014c4f85b702ce488b8fbd625933b86de0c54365e9f5e9139
 net=$name-net
 volume=$name-db
 openfga=$name-openfga
