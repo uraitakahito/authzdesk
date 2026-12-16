@@ -13,6 +13,9 @@ jobs:
   test:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
+    # ふだんは 1 分あまり（長くて 7 分）。runner が黙って固まった job を、既定の 6 時間は待たない。
+    # 上限は step でなく job に付ける: step の上限は runner が数えるので、runner ごと固まると効かない。
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
@@ -29,6 +32,8 @@ jobs:
   fga:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
+    # ふだんは 10 秒足らず（長くて 8 分足らず）。
+    timeout-minutes: 10
     env:
       # OpenFGA の CLI の版。上げる時は、release の file（linux amd64）の SHA-256（release の checksums.txt）も一緒に上げる
       # （job openfga も。linux arm64 の物を使う job image と release.yml も、同じ版にそろえる）。
@@ -47,6 +52,8 @@ jobs:
   model:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
+    # ふだんは 1 分足らず（長くて 6 分あまり）。
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -167,6 +174,8 @@ jobs:
         run: ci/smoke-image.sh authzdesk:ci
   advisories:
     runs-on: ubuntu-latest
+    # ふだんは 1 分足らず（長くて 3 分あまり）。
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: EmbarkStudios/cargo-deny-action@17aeb3c839e42274e2b8adf721c8c65edfdc74dd # v2.1.3

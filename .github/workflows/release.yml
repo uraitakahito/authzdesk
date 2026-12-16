@@ -82,6 +82,8 @@ jobs:
   push:
     needs: check
     runs-on: ubuntu-24.04-arm
+    # ふだんは 20 秒ほど。image を置いた後で切れると版が半分だけ出た形になるので、余りを多めに取る。
+    timeout-minutes: 30
     permissions:
       contents: write # release を書く
       packages: write # image を置く
