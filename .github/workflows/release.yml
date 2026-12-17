@@ -88,6 +88,11 @@ jobs:
       contents: write # release を書く
       packages: write # image を置く
     steps:
+      # 同じ tag が無いかを確かめる script（ci/check-image-absent.sh）だけを使う。image は作り直さない。
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: ci
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: checked-image
@@ -101,7 +106,7 @@ jobs:
       # 同じ tag がもう在る時: 確かめた image と同じ物なら、push だけを飛ばして先へ進む（push の後の step が落ちた回を、
       # 流し直して終えられるように）。違う物なら止める（同じ tag を置き直さない。版を上げて出し直す）。
       # 同じかは、image の config の digest（中身で決まる。確かめた file の manifest.json と、置いてある manifest の .config.digest）で見る。
-      # 在るかを訊いて「無い」（manifest unknown）のほかの誤り（つなぎ・認証）が返った時は、無いと見なさずに止める。
+      # 在るかは ci/check-image-absent.sh が見る（0 = 無い・1 = ある・ほか = 決められない）。決められない時は、無いと見なさずに止める。
       - name: ghcr.io に置く（同じ tag が在れば、同じ image の時だけ先へ進む）
         id: push
         env:
@@ -111,8 +116,13 @@ jobs:
           want=$(gunzip -c out/image.tar.gz | tar -xO manifest.json | jq -r '.[0].Config' | sed -E 's#^blobs/sha256/##; s#\.json$##')
           [[ "$want" =~ ^[0-9a-f]{64}$ ]] || { echo "確かめた image の config の digest が読めない: $want" >&2; exit 1; }
           status=0
-          docker manifest inspect "$IMAGE:$GITHUB_REF_NAME" >"$RUNNER_TEMP/remote.json" 2>"$RUNNER_TEMP/remote.err" || status=$?
+          ci/check-image-absent.sh "$IMAGE:$GITHUB_REF_NAME" || status=$?
           if [ "$status" -eq 0 ]; then
+            docker tag authzdesk:release "$IMAGE:$GITHUB_REF_NAME"
+            docker push "$IMAGE:$GITHUB_REF_NAME"
+          elif [ "$status" -eq 1 ]; then
+            echo "もうある物が、確かめた image と同じかを見る"
+            docker manifest inspect "$IMAGE:$GITHUB_REF_NAME" >"$RUNNER_TEMP/remote.json"
             # 置いてある物が index（docker の containerd の置き場で push した形）なら、arm64 の manifest 1 つを引き直す。
             if jq -e 'has("manifests")' "$RUNNER_TEMP/remote.json" >/dev/null; then
               inner=$(jq -r '[.manifests[] | select(.platform.architecture == "arm64")] | if length == 1 then .[0].digest else "" end' "$RUNNER_TEMP/remote.json")
@@ -126,13 +136,8 @@ jobs:
             fi
             echo "$IMAGE:$GITHUB_REF_NAME は、確かめた image と同じ物がもうある。push を飛ばして先へ進む"
             docker pull "$IMAGE:$GITHUB_REF_NAME"
-          elif grep -qiE 'manifest unknown|no such manifest' "$RUNNER_TEMP/remote.err"; then
-            docker tag authzdesk:release "$IMAGE:$GITHUB_REF_NAME"
-            docker push "$IMAGE:$GITHUB_REF_NAME"
           else
-            cat "$RUNNER_TEMP/remote.err" >&2
-            echo "$IMAGE:$GITHUB_REF_NAME が在るかを確かめられない（無いとは見なさない）" >&2
-            exit 1
+            exit "$status"
           fi
           digest=$(docker inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$IMAGE:$GITHUB_REF_NAME" | grep -m1 "^$IMAGE@" | cut -d@ -f2)
           test -n "$digest"
