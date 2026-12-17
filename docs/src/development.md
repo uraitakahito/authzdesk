@@ -17,6 +17,7 @@ cargo test --locked
 ci/check-wording.sh                                                # 公開する字と答えの字に、1 台の環境や人の手元を指す言い方と、兄弟の画面でやめた呼び方と、コンピューターを指す「機械」が無いか
 ci/test-check-wording.sh                                           # 上の見張りが、悪い例を当てるか
 ci/test-check-release-version.sh                                   # release の tag と版の突き合わせの試験
+ci/test-check-image-absent.sh                                      # 同じ tag の image が無いかの確かめの試験（偽の docker で打つ）
 cargo deny check advisories licenses                               # 依存の弱点と license（cargo-deny が要る。CI の job advisories）
 AUTHZDESK_LISTEN=127.0.0.1:18850 cargo run --bin authzdesk-server    # 手元で起こす（止めるのは Ctrl-C）
 fga model test --tests fga/model.fga.yaml                          # 共通の model の assertion（OpenFGA の CLI の fga が要る。CI の job fga）
@@ -75,7 +76,7 @@ container stop authzdesk-test-it; container rm authzdesk-test-it                
 | `bench/` | 速さの測り（`ceiling.sh` OpenFGA の天井・`through.sh` authzdesk の通し・`seed.py` その data（`--through` で通しの本文））。本の「速さの測り」 |
 | `fga/` | 共通の model（`model.fga`）と、その assertion（`model.fga.yaml`） |
 | `model/` | API の定義（Smithy）と、作り方（`smithy-build.json`） |
-| `ci/` | 公開する字の見張り（`check-wording.sh`。見るのは README・CHANGELOG・本と、`crates/*/src`）と、release の tag と版の突き合わせ（`check-release-version.sh`）と、それぞれの試験と、image の中身の確かめ（`check-image.sh`・`image-contents.txt`）と動きの確かめ（`smoke-image.sh`。CI の job `image` と release。手元では image を作らない。「[release を出す](release.md)」） |
+| `ci/` | 公開する字の見張り（`check-wording.sh`。見るのは README・CHANGELOG・本と、`crates/*/src`）と、release の tag と版の突き合わせ（`check-release-version.sh`）と、同じ tag の image が無いかの確かめ（`check-image-absent.sh`）と、それぞれの試験と、image の中身の確かめ（`check-image.sh`・`image-contents.txt`）と動きの確かめ（`smoke-image.sh`。CI の job `image` と release。手元では image を作らない。「[release を出す](release.md)」） |
 | `Containerfile`・`.dockerignore` | image（「[動かす](run.md)」「[release を出す](release.md)」） |
 | `docs/` | この本（mdBook。日本語だけ） |
 
@@ -98,6 +99,7 @@ container stop authzdesk-test-it; container rm authzdesk-test-it                
 | 結合 | 本物の OpenFGA（check の cache を有効）に当てる | `crates/server/tests/openfga.rs`・`crates/cli/tests/cli.rs` の `#[ignore]` の物（CI の job `openfga`） |
 | 単体 | 外に触らない純な関数（設定の読み方 `src/config.rs`） | 各 file の `#[cfg(test)]` |
 | release の版 | tag と `Cargo.toml` の版・`CHANGELOG.md` の節の突き合わせを、通る形と落ちる形で打つ | `ci/test-check-release-version.sh`（CI の job `test`） |
+| 同じ tag の image が無いかの確かめ | release が image を置く前に使う `ci/check-image-absent.sh` を、偽の docker で打つ（無いと確かに分かった時だけ通り、もうある時と、あるか無いかを聞けない時は落ちる） | `ci/test-check-image-absent.sh`（CI の job `test`） |
 
 ## 待たせない書き方
 

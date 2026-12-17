@@ -21,6 +21,10 @@
         "run": ["ci/test-check-release-version.sh"],
       },
       {
+        "name": "check-image-absent",
+        "run": ["ci/test-check-image-absent.sh"],
+      },
+      {
         "name": "fga-model",
         "run": ["fga", "model", "test", "--tests", "fga/model.fga.yaml"],
       },

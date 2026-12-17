@@ -29,6 +29,8 @@ jobs:
       - run: ci/test-check-wording.sh
       # tag と版の突き合わせ（ci/check-release-version.sh）の試験。
       - run: ci/test-check-release-version.sh
+      # release の workflow が image を置く前に使う、同じ tag が無いかの確かめ（ci/check-image-absent.sh）の試験。
+      - run: ci/test-check-image-absent.sh
   fga:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
