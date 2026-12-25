@@ -3,12 +3,12 @@
 image は public で、だれでも取って中を見られる。**出すのは release の workflow（`.github/workflows/release.yml`）だけ**で、手元から `push` しない（手元の build には、commit していない file と、自分の home の path が入りうる。重い image は手元で作らない）。登録の命令（binary `authzdesk`）は image の中に在るので、release に付ける file は無い。
 
 1. `CHANGELOG.md` に `## <version>` の節を置き（v0.1.0 の節はもう在る。「まだ出していない」の字を、出す時の字に替える）、版を上げる時は `Cargo.toml` の `[workspace.package]` の `version` も上げ（`Cargo.lock` の `authzdesk-core`・`authzdesk-server`・`authzdesk-cli` の版も替わる）、`README.md` の「まだ release は無い」の字を替える PR を merge する（本は tag の push で出て、tag は打ち直さないので、tag の前に替える）。節には、呼ぶ先（OpenFGA）の要る版と、動かし方（設定）が変わったかを書く。
-2. main のその commit に tag を打って push する: `git tag v<version>` を打ち、別の回に `roster push --tag v<version>` で push する（roster の担当は素の `git push` を打たない。`roster push --tag` は tag の commit が origin の main に在る時だけ push する）。roster を使わない時は、`git tag v<version>` の後に `git push origin v<version>`。
+2. main のその commit に tag を打って push する: `git tag v<version>` を打ち、別の回に `roster push --tag v<version>` で push する（roster のメンバーは素の `git push` を打たない。`roster push --tag` は tag の commit が origin の main に在る時だけ push する）。roster を使わない時は、`git tag v<version>` の後に `git push origin v<version>`。
 3. workflow の `check`（書き込みの権限が無い）が、tag が `Cargo.toml` の初めの `version = "…"` と合い CHANGELOG.md にその節があるか（`ci/check-release-version.sh`）・tag が main の上にあるか・image の中身の一覧・設定・秘密の走査（下の「image に入る物」）・動くか（`ci/smoke-image.sh`）を見る。**1 つでも落ちれば、`push` は動かず、image は出ない。**
 4. `push`（`packages: write` と、release を書くための `contents: write`）が、確かめたその image（作り直さない）を `ghcr.io/uraitakahito/authzdesk:v<version>` に置き、digest で取り直せるかを見て、release に digest と中身の一覧を書く。同じ tag がもう ghcr.io にあれば、確かめた image と同じ物の時だけ push を飛ばして先へ進み（push の後の step が落ちた回を、流し直して終えられる）、違う物なら止める。在るかを確かめられない（つなぎ・認証の誤り）時も、3 度聞いてから何も置かずに止める（`ci/check-image-absent.sh`）。その時は、ghcr.io が戻ってから、`gh run rerun <release の run の id> --failed` で落ちた job から流し直す。
 5. release の中身の一覧が「`authzdesk`・`authzdesk-server`・空の `data`・`licenses`（file 6 つ。下の「image に入る物」）」だけであることを見る（この時、image はもう public。違っていたら、すぐ下の「機微な物が出てしまった時」をする）。
 6. 同じ tag の push で、docs の workflow（`.github/workflows/docs.yml`）が本を GitHub Pages（https://uraitakahito.github.io/authzdesk/）に出す。出たのを見る。
-7. DevOps Engineer 担当に、release の digest で [動かす](run.md) の「起こす」（初めの release）か「止める・起こし直す・版を上げる」と「確かめる」を頼む（roster では `roster ask devops`）。
+7. DevOps Engineer メンバーに、release の digest で [動かす](run.md) の「起こす」（初めの release）か「止める・起こし直す・版を上げる」と「確かめる」を頼む（roster では `roster ask devops`）。
 
 - **出した tag は打ち直さない**（digest が変わり、書き留めた値と合わなくなる。workflow も、同じ tag に違う image を置かない）。直す時は、版を上げて次の版を出す。
 - **rc**: tag に `-rc.` の付く物（`v<版>-rc.<n>`。`Cargo.toml` の版も `CHANGELOG.md` の節も `<版>-rc.<n>`）は、GitHub の pre-release にする。作り方と確かめは、ほかの tag と同じ。
