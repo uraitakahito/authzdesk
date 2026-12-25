@@ -40,7 +40,7 @@ GitHub の ruleset「myrule」（Settings → Rules → Rulesets）が、`main` 
 
 workflow のどの job にも、時間の上限（`timeout-minutes`）を付ける。付けないと、runner が固まった job は落ちず、GitHub の既定の 6 時間まで「動いている」と出続ける。値は、ふだんの長さに余裕を足して決める。step でなく job に付ける（step の上限は runner が数えるので、runner ごと固まると効かない）。
 
-急ぎで通したい時（CI の外の障害で必須の check が通らない など）は、Product Manager が自分の terminal で ruleset を一時に止め、通したい 1 本を merge したら、すぐ戻す（止めている間は、どの PR も check 無しで merge できる、main を消す・force push する止めも外れる）。戻したら、3 行目で `active` が出るのを見る。担当の席からは打たない。
+急ぎで通したい時（CI の外の障害で必須の check が通らない など）は、CEO が自分の terminal で ruleset を一時に止め、通したい 1 本を merge したら、すぐ戻す（止めている間は、どの PR も check 無しで merge できる、main を消す・force push する止めも外れる）。戻したら、3 行目で `active` が出るのを見る。担当の席からは打たない。
 
 ```sh
 gh api -X PUT repos/uraitakahito/authzdesk/rulesets/28305707 -f enforcement=disabled   # 止める
