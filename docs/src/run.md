@@ -3,9 +3,9 @@
 Apple Container（`container` CLI）で、release の image と、それが抱える OpenFGA とその Postgres を動かす。authzdesk だけを host（authzdesk を動かす環境）の `127.0.0.1` に出し、LAN にもインターネットにも開かない。OpenFGA と Postgres は host に出さない（authzdesk だけが container の名で届く）。
 
 > [!WARNING]
-> 3 つの container（`authzdesk.box`・`authzdesk-openfga.box`・`authzdesk-pg.box`）と volume（`authzdesk-data`・`authzdesk-pg-data`）を起こす・止める・消す・版を上げるのは、roster では **DevOps Engineer 担当だけ**がする（repo の `.claude/roles/config.jsonc` の `infra.authzdesk` は `tpm` で、`--name authzdesk.box`・`container stop authzdesk-openfga.box`・`-v authzdesk-pg-data` などに当たる命令は、ほかの担当には断られる）。ほかの担当は `roster ask devops` で頼む。host を起こし直した後は、CEO の `roster setup` も、止まっている 3 つを Postgres → OpenFGA → authzdesk の順に起こす（`infra.authzdesk` の `start`・`healthz` の宣言。roster の docs の運用の「[設定が宣言した container（段 8）](https://uraitakahito.github.io/roster/operations/#設定が宣言した-container段-8)」）。
+> 3 つの container（`authzdesk.box`・`authzdesk-openfga.box`・`authzdesk-pg.box`）と volume（`authzdesk-data`・`authzdesk-pg-data`）を起こす・止める・消す・版を上げるのは、roster では **DevOps Engineer メンバーだけ**がする（repo の `.claude/roles/config.jsonc` の `infra.authzdesk` は `tpm` で、`--name authzdesk.box`・`container stop authzdesk-openfga.box`・`-v authzdesk-pg-data` などに当たる命令は、ほかのメンバーには断られる）。ほかのメンバーは `roster ask devops` で頼む。host を起こし直した後は、CEO の `roster setup` も、止まっている 3 つを Postgres → OpenFGA → authzdesk の順に起こす（`infra.authzdesk` の `start`・`healthz` の宣言。roster の docs の運用の「[設定が宣言した container（段 8）](https://uraitakahito.github.io/roster/operations/#設定が宣言した-container段-8)」）。
 >
-> 下の「起こす」の 2（OpenFGA の migrate）と 4（store と model を作る）と、model を替える `model write` は、宣言した名を `--name` にも `-v` にも書かないので guard に当たらない。それでも、共有の OpenFGA の表の形と model を変える手なので、**DevOps Engineer 担当だけが打つ**。
+> 下の「起こす」の 2（OpenFGA の migrate）と 4（store と model を作る）と、model を替える `model write` は、宣言した名を `--name` にも `-v` にも書かないので guard に当たらない。それでも、共有の OpenFGA の表の形と model を変える手なので、**DevOps Engineer メンバーだけが打つ**。
 
 | 物 | 値 |
 |---|---|
@@ -100,7 +100,7 @@ container run -d --name authzdesk.box -p 127.0.0.1:8805:8080 -v authzdesk-data:/
 
 - OpenFGA の形は、段 1c で一番速かった物（[速さの測り](bench.md)。問いごとの log を止め、DB の接続を 100 に）。check の cache は既定（無効）のまま（authzdesk は毎回 `HIGHER_CONSISTENCY` で訊くので、cache を有効にしても効かない）。
 - image の digest は、tag の manifest list の物（Docker Hub の `hub.docker.com/v2/repositories/<repo>/tags/<tag>` の `digest`。2026-11-29 に引いた。arm64 を含む。同じ引き方で、openfga/openfga:v1.10.2 は CI が固めた digest と合った）。版を上げる時は、digest も引き直す。
-- openfga/cli の container の入口は `fga`（`container run --rm openfga/cli:v0.8.2@sha256:… --version` が `fga v0.8.2` を出す。2026-11-29 に DevOps Engineer 担当が確かめた）。だから 4 の引数は `store create` から始める。
+- openfga/cli の container の入口は `fga`（`container run --rm openfga/cli:v0.8.2@sha256:… --version` が `fga v0.8.2` を出す。2026-11-29 に DevOps Engineer メンバーが確かめた）。だから 4 の引数は `store create` から始める。
 - authzdesk は、起きる時に OpenFGA の model が在るかを見る（10 秒の内に読めなければ、訳「OpenFGA の model を…」を出して起きない）。OpenFGA より先に起こすと起きないので、3 と 4 の後に起こす。
 - model を替えた時は、4 と同じ CLI の container（`--env-file`・`--api-url` も同じ）で `model write --store-id <store> --file /tmp/fga/model.fga` を打って（4 と同じく `-v "$PWD/fga:/tmp/fga:ro"` で付ける）新しい model を書き、出た id で authzdesk.box を起こし直す（環境を替えるので、止めて消し、5 の `container run` を打ち直す。volume はそのまま）。
 
@@ -137,7 +137,7 @@ container delete authzdesk.box
 
 ## 確かめる
 
-起こした後（版を上げた後も）に見る。DevOps Engineer 担当は、結果のページに、それぞれの結果を書く。
+起こした後（版を上げた後も）に見る。DevOps Engineer メンバーは、結果のページに、それぞれの結果を書く。
 
 確かめには、確かめ専用の登録（使い手 `devops-smoke`・組 `devops-smoke/acme`（群 `idp:acme`）・区分 `devops-smoke/acme/check`・その鍵）を使う。v0.1.0 を起こした時に作り、CEO の決めで残してある（2026-11-29）。版を上げた後も、同じ登録で判定と区分の画面を見る（新しく作らない。Web Capture などの本当の使い手の登録には触らない）。CI の確かめ（`ci/smoke-image.sh`）は GitHub の docker で流れるので、Apple Container の名の引き方・volume の持ち主・Floci への口は、ここで初めて確かめる。
 
