@@ -15,7 +15,7 @@ image は public で、だれでも取って中を見られる。**出すのは 
 - image は `Containerfile` で作る（build の段で、server の crate `crates/server`（package `authzdesk-server`）の binary `authzdesk-server` と、命令の crate `crates/cli`（package `authzdesk-cli`）の binary `authzdesk` を musl の static で作り、`/authzdesk-server`・`/authzdesk` に置く）。確かめは `ci/check-image.sh <image>` と `ci/smoke-image.sh <image>`（どちらも CI の job `image` と release の `check` が流す）。
 - **戻す時**: 前の版の digest で起こし直す（[動かす](run.md) の「止める・起こし直す・版を上げる」。DB の形を進めた版の後は、その版の CHANGELOG を見る）。
 - **機微な物が出てしまった時**: GitHub の package の画面で、その版を消す。秘密なら、すぐ替える（消しても、pull した人の手元には残る前提で動く）。直して次の版を出し、`ci/` の決まりに、同じ物を止める形を足す。
-- **公開かを見る**: 初めの release の後に、ghcr.io の package が public かを見る（この repo は public で、image に repo を指す label を付けて置くので、public になっている見込み。まだ確かめていない）。public でなければ、下の「GitHub の側で 1 度だけ要る設定」の Product Manager の手をする。どちらでも、置いた image はいずれ public になる物として扱い、人が中を見られるのは tag を打つ前だけと考える。だから、3 の確かめを push の前に置いてあり、決まりを緩める PR（`ci/` の file・`.dockerignore`・`Containerfile`）は、よく見てから merge する。
+- **公開かを見る**: 初めの release の後に、ghcr.io の package が public かを見る（この repo は public で、image に repo を指す label を付けて置くので、public になっている見込み。まだ確かめていない）。public でなければ、下の「GitHub の側で 1 度だけ要る設定」の CEO の手をする。どちらでも、置いた image はいずれ public になる物として扱い、人が中を見られるのは tag を打つ前だけと考える。だから、3 の確かめを push の前に置いてあり、決まりを緩める PR（`ci/` の file・`.dockerignore`・`Containerfile`）は、よく見てから merge する。
 
 ## GitHub の側で 1 度だけ要る設定
 
@@ -25,7 +25,7 @@ image は public で、だれでも取って中を見られる。**出すのは 
 |---|---|---|
 | GitHub Pages を GitHub Actions から出す | Settings → Pages → Build and deployment → Source を「GitHub Actions」に | docs の workflow の job `deploy` が落ち、本が出ない |
 | `github-pages` の環境に、tag `v*` からの deploy を許す | Settings → Environments → `github-pages` → Deployment branches and tags に、tag の決まり `v*` を足す（段 1a の後に入れてあり、確かめてある） | tag の push で動いた job `deploy` が、環境の決まりで断られる |
-| ghcr.io の package が公開か | 初めの release の後に、repo の Packages → `authzdesk` → Package settings の visibility を見る。public でなければ public に替える（Product Manager がする。CAPTURE-509 の CI が login 無しで引くため） | login の無い環境と、ほかの repo の CI の pull が断られる |
+| ghcr.io の package が公開か | 初めの release の後に、repo の Packages → `authzdesk` → Package settings の visibility を見る。public でなければ public に替える（CEO がする。CAPTURE-509 の CI が login 無しで引くため） | login の無い環境と、ほかの repo の CI の pull が断られる |
 
 - release の workflow が要る権限（`packages: write`・`contents: write`）は、workflow の file が job ごとに書いている。repo の設定で足す物は無い。
 - main を守る ruleset に必須の check を足す時は、CI の job の名（`test`・`fga`・`model`・`openfga`・`image`・`advisories`・`docs`）で選ぶ。
