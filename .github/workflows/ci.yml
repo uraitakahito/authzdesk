@@ -160,21 +160,6 @@ jobs:
       FGA_SHA256: 53466aa8fa3bcdf00aa118aabb90c81aedc178501169f53df167aac4e4638e3a
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: 試し（t-8z27。merge の前に外す）ECR Public の取りを月の上限の断りにし、ECR Public を塞ぐ
-        run: |
-          real=$(command -v docker)
-          mkdir -p "$RUNNER_TEMP/fake"
-          cat >"$RUNNER_TEMP/fake/docker" <<EOF
-          #!/usr/bin/env bash
-          if [ "\$1" = pull ] && [[ "\$*" == *public.ecr.aws/* ]]; then
-            echo "Error response from daemon: toomanyrequests: Data limit exceeded" >&2
-            exit 1
-          fi
-          exec $real "\$@"
-          EOF
-          chmod +x "$RUNNER_TEMP/fake/docker"
-          echo "$RUNNER_TEMP/fake" >>"$GITHUB_PATH"
-          echo "0.0.0.0 public.ecr.aws" | sudo tee -a /etc/hosts
       # 元の image を build の前に取る。ECR Public が断った時（月の上限の Data limit exceeded）・取り直しを使い切った時は、
       # 同じ digest を予備の置き場（mirror.gcr.io）から取り、FROM を差し替える旗を build に渡す（t-8z27。token-usage-view の AI-123 と同じ形）。
       - name: 元の image を先に取る（registry との通信が切れたら、取りだけをやり直す）
@@ -184,12 +169,6 @@ jobs:
         run: |
           mapfile -t base < "$RUNNER_TEMP/base-image.args"
           docker build "${base[@]}" --provenance=false --sbom=false -t authzdesk:ci -f Containerfile .
-      - name: 試し（t-8z27。merge の前に外す）予備を使ったか・ECR Public に届かないか
-        run: |
-          cat "$RUNNER_TEMP/base-image.args"
-          grep -q 'docker-image://mirror.gcr.io/library/rust@sha256:' "$RUNNER_TEMP/base-image.args"
-          if curl -sS -m 10 -o /dev/null https://public.ecr.aws/v2/; then echo "ECR Public に届いた（塞げていない）"; exit 1; fi
-          docker image ls --digests
       - name: gitleaks を入れる（版と checksum を固定）
         run: |
           curl -fsSL -o "$RUNNER_TEMP/gitleaks.tar.gz" \
