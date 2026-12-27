@@ -2,6 +2,10 @@
 
 版ごとに、API と画面と、呼ぶ先（OpenFGA）の要る版と、動かし方（設定）が変わったかを書く。release の tag は、その版の節（`## <版>`）が無いと通らない（`ci/check-release-version.sh`）。
 
+## Unreleased
+
+- CI と release の image の build で、元の image（`public.ecr.aws/docker/library/rust`）を build の前に `ci/pull-image.sh` で取るようにした。取り損ねたら取りだけをやり直し、ECR Public が送り元の IP の月の上限（`toomanyrequests: Data limit exceeded`。GitHub の runner は IP を共用し、待っても直らない）で断った時と、取り直しを使い切った時は、同じ digest を予備の `mirror.gcr.io/library/rust` から取って build する（docker build に `--build-context` で渡す）。前は docker build の中の 1 回の取りだけで、断られると落ちていた。API・画面・設定・DB の移行・呼ぶ先（OpenFGA）は変わらない（t-8z27）
+
 ## 0.1.1
 
 image に、配る時に添える許しの文を置く版（2026-12-02。t-p9jg）。API・画面・設定（環境変数）・DB の移行・呼ぶ先（OpenFGA v1.10.2）は 0.1.0 と同じ。

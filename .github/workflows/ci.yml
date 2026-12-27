@@ -31,6 +31,8 @@ jobs:
       - run: ci/test-check-release-version.sh
       # release の workflow が image を置く前に使う、同じ tag が無いかの確かめ（ci/check-image-absent.sh）の試験。
       - run: ci/test-check-image-absent.sh
+      # 元の image の取りのやり直しと予備への替え（ci/pull-image.sh）の試験。偽の docker で、途中で落ちる・止まる・在らない・月の上限で断られる、を見る。
+      - run: ci/test-pull-image.sh
   fga:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
@@ -146,6 +148,7 @@ jobs:
     runs-on: ubuntu-24.04-arm
     # image の中で、server と命令の release の build（lto）を、cache 無しで初めから流す。
     # ほかの job より長くかかるので、時間切れは長めに取る（止まった build を、既定の 6 時間は待たない）。
+    # 元の image の取り直し（ci/pull-image.sh。8 分まで。ECR Public の後に予備からも取ると 16 分まで）が入っても切れない長さにする。
     timeout-minutes: 45
     env:
       # 秘密の走査の道具。release.yml と同じ値にする。
@@ -157,8 +160,15 @@ jobs:
       FGA_SHA256: 53466aa8fa3bcdf00aa118aabb90c81aedc178501169f53df167aac4e4638e3a
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # 元の image を build の前に取る。ECR Public が断った時（月の上限の Data limit exceeded）・取り直しを使い切った時は、
+      # 同じ digest を予備の置き場（mirror.gcr.io）から取り、FROM を差し替える旗を build に渡す（t-8z27。token-usage-view の AI-123 と同じ形）。
+      - name: 元の image を先に取る（registry との通信が切れたら、取りだけをやり直す）
+        run: ci/pull-image.sh --build-args "$RUNNER_TEMP/base-image.args" Containerfile
       # 出どころの記録（provenance・SBOM）は付けない。付ける時は、中身を見てから。
-      - run: docker build --provenance=false --sbom=false -t authzdesk:ci -f Containerfile .
+      - name: image を作る
+        run: |
+          mapfile -t base < "$RUNNER_TEMP/base-image.args"
+          docker build "${base[@]}" --provenance=false --sbom=false -t authzdesk:ci -f Containerfile .
       - name: gitleaks を入れる（版と checksum を固定）
         run: |
           curl -fsSL -o "$RUNNER_TEMP/gitleaks.tar.gz" \

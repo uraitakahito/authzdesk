@@ -12,7 +12,7 @@ image は public で、だれでも取って中を見られる。**出すのは 
 
 - **出した tag は打ち直さない**（digest が変わり、書き留めた値と合わなくなる。workflow も、同じ tag に違う image を置かない）。直す時は、版を上げて次の版を出す。
 - **rc**: tag に `-rc.` の付く物（`v<版>-rc.<n>`。`Cargo.toml` の版も `CHANGELOG.md` の節も `<版>-rc.<n>`）は、GitHub の pre-release にする。作り方と確かめは、ほかの tag と同じ。
-- image は `Containerfile` で作る（build の段で、server の crate `crates/server`（package `authzdesk-server`）の binary `authzdesk-server` と、命令の crate `crates/cli`（package `authzdesk-cli`）の binary `authzdesk` を musl の static で作り、`/authzdesk-server`・`/authzdesk` に置く）。確かめは `ci/check-image.sh <image>` と `ci/smoke-image.sh <image>`（どちらも CI の job `image` と release の `check` が流す）。
+- image は `Containerfile` で作る（build の段で、server の crate `crates/server`（package `authzdesk-server`）の binary `authzdesk-server` と、命令の crate `crates/cli`（package `authzdesk-cli`）の binary `authzdesk` を musl の static で作り、`/authzdesk-server`・`/authzdesk` に置く）。確かめは `ci/check-image.sh <image>` と `ci/smoke-image.sh <image>`（どちらも CI の job `image` と release の `check` が流す）。build の段の元の image は、CI の job `image` と release の `check` が `ci/pull-image.sh` で ECR Public から先に取る（断られたら、同じ digest を予備の `mirror.gcr.io` から取る。[開発](development.md) の「道具」）。
 - **戻す時**: 前の版の digest で起こし直す（[動かす](run.md) の「止める・起こし直す・版を上げる」。DB の形を進めた版の後は、その版の CHANGELOG を見る）。
 - **機微な物が出てしまった時**: GitHub の package の画面で、その版を消す。秘密なら、すぐ替える（消しても、pull した人の手元には残る前提で動く）。直して次の版を出し、`ci/` の決まりに、同じ物を止める形を足す。
 - **公開かを見る**: 初めの release の後に、ghcr.io の package が public かを見る（この repo は public で、image に repo を指す label を付けて置くので、public になっている見込み。まだ確かめていない）。public でなければ、下の「GitHub の側で 1 度だけ要る設定」の CEO の手をする。どちらでも、置いた image はいずれ public になる物として扱い、人が中を見られるのは tag を打つ前だけと考える。だから、3 の確かめを push の前に置いてあり、決まりを緩める PR（`ci/` の file・`.dockerignore`・`Containerfile`）は、よく見てから merge する。

@@ -28,7 +28,7 @@ jobs:
     # 動かす環境（Apple Container の動く Apple silicon）と同じ CPU の種類（arm64）で作る。
     runs-on: ubuntu-24.04-arm
     # image の中で、server と命令の release の build（lto）を初めから流す。CI の job image と同じく、
-    # 止まった build を既定の 6 時間は待たない。
+    # 止まった build を既定の 6 時間は待たない。元の image の取り直し（ci/pull-image.sh。8 分まで。予備からも取ると 16 分まで）が入っても切れない長さにする。
     timeout-minutes: 45
     outputs:
       sha256: ${{ steps.save.outputs.sha256 }}
@@ -40,11 +40,15 @@ jobs:
         run: |
           ci/check-release-version.sh "$GITHUB_REF_NAME"
           git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "tag が main の上に無い" >&2; exit 1; }
+      # 予備の置き場への替えは ci.yml の job image と同じ（t-8z27）。予備は同じ digest なので、中身は変わらない。
+      - name: 元の image を先に取る（registry との通信が切れたら、取りだけをやり直す）
+        run: ci/pull-image.sh --build-args "$RUNNER_TEMP/base-image.args" Containerfile
       # 出どころの記録（provenance・SBOM）は付けない。付ける時は、中身を見てから。
       # label は、もう public な値の 3 つだけ（ci/check-image.sh が名を突き合わせる）。ARG・--build-arg・--secret は使わない。
       - name: image を作る
         run: |
-          docker build --provenance=false --sbom=false -f Containerfile -t authzdesk:release \
+          mapfile -t base < "$RUNNER_TEMP/base-image.args"
+          docker build "${base[@]}" --provenance=false --sbom=false -f Containerfile -t authzdesk:release \
             --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
             --label "org.opencontainers.image.version=${GITHUB_REF_NAME#v}" \
             --label "org.opencontainers.image.revision=$GITHUB_SHA" \
