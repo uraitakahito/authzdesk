@@ -1,4 +1,4 @@
-# authzdesk の本（mdBook）。作るのは `mdbook build docs`（CI の docs.yml も同じ）。
+# authzdesk の本（mdBook）。作るのは `mdbook build docs`。CI の docs.yml と push の前の確かめは、`ci/docs-build.sh` で作り、ERROR・WARN の行が出たら落とす。
 [book]
 title = "authzdesk"
 description = "道具が権限の判定を訊き、人が画面で付け外しする、権限管理のサービス"
@@ -7,6 +7,8 @@ src = "src"
 
 [build]
 build-dir = "book"
+# SUMMARY.md に在って file の無い章を、空のページで作らずに落とす（既定の true では、黙って空の file を作る）。
+create-missing = false
 
 [output.html]
 git-repository-url = "https://github.com/uraitakahito/authzdesk"

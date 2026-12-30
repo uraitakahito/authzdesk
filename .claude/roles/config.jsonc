@@ -29,8 +29,13 @@
         "run": ["fga", "model", "test", "--tests", "fga/model.fga.yaml"],
       },
       {
+        // mdbook は include の先が無くても exit 0 なので、ERROR・WARN の行が出たら落とす script で作る（docs.yml と同じ）。
         "name": "docs-build",
-        "run": ["mdbook", "build", "docs"],
+        "run": ["ci/docs-build.sh"],
+      },
+      {
+        "name": "test-docs-build",
+        "run": ["ci/test-docs-build.sh", "--with-mdbook"],
       },
     ],
   },
