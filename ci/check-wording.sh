@@ -39,7 +39,7 @@ if [ "$status" -eq 0 ]; then
   exit 1
 fi
 if [ "$status" -ne 1 ]; then
-  echo "NG: 見る file を読めなかった（grep の終了コード $status）" >&2
+  echo "NG: 見る file を読めなかった（grep の終了コード ${status}）" >&2
   exit 1
 fi
 # コンピューターを指す「機械」（「を動かす機械」「この機械」「同じ機械」「機械の中・外・負荷」）は、CHANGELOG.md のほかの
@@ -57,7 +57,7 @@ if [ "${#source_files[@]}" -gt 0 ]; then
     exit 1
   fi
   if [ "$status" -ne 1 ]; then
-    echo "NG: 見る file を読めなかった（grep の終了コード $status）" >&2
+    echo "NG: 見る file を読めなかった（grep の終了コード ${status}）" >&2
     exit 1
   fi
 fi
