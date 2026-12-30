@@ -19,6 +19,7 @@ ci/test-check-wording.sh                                           # 上の見�
 ci/test-check-release-version.sh                                   # release の tag と版の突き合わせの試験
 ci/test-check-image-absent.sh                                      # 同じ tag の image が無いかの確かめの試験（偽の docker で打つ）
 ci/test-pull-image.sh                                              # 元の image の取りのやり直しと予備への替えの試験（偽の docker で打つ）
+ci/test-docs-build.sh --with-mdbook                                # 本の作りの検査（ci/docs-build.sh）の試験（偽の mdbook と、本物の mdbook で欠けた本の写し）
 cargo deny check advisories licenses                               # 依存の弱点と license（cargo-deny が要る。CI の job advisories）
 AUTHZDESK_LISTEN=127.0.0.1:18850 cargo run --bin authzdesk-server    # 手元で起こす（止めるのは Ctrl-C）
 fga model test --tests fga/model.fga.yaml                          # 共通の model の assertion（OpenFGA の CLI の fga が要る。CI の job fga）
@@ -28,7 +29,7 @@ ci/test-gen-diff.sh                                                # その確�
 ci/gen.sh --lock                                                   # 生成器とその依存の jar の一覧（model/smithy-lock.json）を作り直す（model/smithy-build.json の Maven の物か取り先を替えた時。gen.sh はこの一覧の jar を取って sha1 を見、Smithy の CLI に Maven で依存を解かせない）
 cargo test --locked -p authzdesk_sdk                               # 骨の中の、定義の例から作った試験
 cargo test --locked --workspace --exclude authzdesk_sdk -- --ignored   # 本物の OpenFGA に当てる試験（下の「結合の試験」。CI の job openfga）
-mdbook build docs                                                  # この本を作る
+ci/docs-build.sh                                                   # この本を作る（mdbook build docs。ERROR・WARN の行が出たら落とす）
 ```
 
 Maven の物（pom の見出しと jar）の取り先は、`model/smithy-build.json` の `maven.repositories` の並び（1 番目が Google の Maven Central のミラー、2 番目が Maven Central）。`ci/gen.sh` はこの順に聞く。ミラーは Maven Central のような 429 を返さないが、写しが数時間遅れるので、まだ無い物（404）は Maven Central から取る。404 のほかで落ちた取り先は、その run の間はもう聞かない。jar の sha1 が一覧と違えば、次の取り先へは進まずに止まる。`ci/gen.sh` は終わりに、取り先ごとに取った jar の数を出す（t-24ys）。
@@ -77,7 +78,7 @@ container stop authzdesk-test-it; container rm authzdesk-test-it                
 | `bench/` | 速さの測り（`ceiling.sh` OpenFGA の天井・`through.sh` authzdesk の通し・`seed.py` その data（`--through` で通しの本文））。本の「速さの測り」 |
 | `fga/` | 共通の model（`model.fga`）と、その assertion（`model.fga.yaml`） |
 | `model/` | API の定義（Smithy）と、作り方（`smithy-build.json`） |
-| `ci/` | 公開する字の見張り（`check-wording.sh`。見るのは README・CHANGELOG・本と、`crates/*/src`）と、release の tag と版の突き合わせ（`check-release-version.sh`）と、同じ tag の image が無いかの確かめ（`check-image-absent.sh`）と、元の image を先に取る script（`pull-image.sh`。取り損ねたら取りだけをやり直し、ECR Public が断ったら予備から取る）と、それぞれの試験と、image の中身の確かめ（`check-image.sh`・`image-contents.txt`）と動きの確かめ（`smoke-image.sh`。CI の job `image` と release。手元では image を作らない。「[release を出す](release.md)」） |
+| `ci/` | 公開する字の見張り（`check-wording.sh`。見るのは README・CHANGELOG・本と、`crates/*/src`）と、release の tag と版の突き合わせ（`check-release-version.sh`）と、同じ tag の image が無いかの確かめ（`check-image-absent.sh`）と、元の image を先に取る script（`pull-image.sh`。取り損ねたら取りだけをやり直し、ECR Public が断ったら予備から取る）と、この本を作り、ERROR・WARN の行が出たら落とす script（`docs-build.sh`）と、それぞれの試験と、image の中身の確かめ（`check-image.sh`・`image-contents.txt`）と動きの確かめ（`smoke-image.sh`。CI の job `image` と release。手元では image を作らない。「[release を出す](release.md)」） |
 | `Containerfile`・`.dockerignore` | image（「[動かす](run.md)」「[release を出す](release.md)」） |
 | `docs/` | この本（mdBook。日本語だけ） |
 

@@ -33,6 +33,8 @@ jobs:
       - run: ci/test-check-image-absent.sh
       # 元の image の取りのやり直しと予備への替え（ci/pull-image.sh）の試験。偽の docker で、途中で落ちる・止まる・在らない・月の上限で断られる、を見る。
       - run: ci/test-pull-image.sh
+      # 本の作りの検査（ci/docs-build.sh。docs.yml が使う）の試験。偽の mdbook で、ERROR・WARN の行と exit を見る。
+      - run: ci/test-docs-build.sh
   fga:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
