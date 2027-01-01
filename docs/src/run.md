@@ -12,7 +12,7 @@ Apple Container（`container` CLI）で、release の image と、それが抱�
 | image | `ghcr.io/uraitakahito/authzdesk:v<version>`（release に digest がある。arm64。起こす時は digest で書く） |
 | container | `authzdesk.box`（`127.0.0.1:8805` → 中の 8080）・`authzdesk-openfga.box`（OpenFGA v1.10.2。publish しない）・`authzdesk-pg.box`（Postgres 17。publish しない） |
 | network | 兄弟と同じ default の network（自前の network は作らない）。名でつなぐ（Apple Container の DNS は、domain の付いた名（`.box` など）だけを答える） |
-| URL | 判定の API は `http://127.0.0.1:8805/api/check`。画面は host のブラウザから `http://127.0.0.1:8805/`。使い手は host の process から `127.0.0.1:8805` に訊く（ほかの container の中から名で `authzdesk.box:8080` に訊く形は、守りの層の `Host` の決まりで 403 に断られる） |
+| URL | 判定の API は `http://127.0.0.1:8805/api/check`。画面は host のブラウザから `http://127.0.0.1:8805/`。使い手は host の process から `127.0.0.1:8805` に訊く。同じ network の container の中からは `http://authzdesk.box:8080` に `Host: 127.0.0.1` を付けて訊く（付けないと、守りの層の `Host` の決まりで 403 に断られる。「[使い手を足す](clients.md)」） |
 | data | volume `authzdesk-data`（`/data/authzdesk.db`: 使い手・組・区分・資格の hash・付け外しの記録・session）と、volume `authzdesk-pg-data`（OpenFGA の store・model・tuple） |
 | 記録 | `container logs authzdesk.box`（stdout だけ。起きた時の行・止める合図・守りが断った要求の行・付け外しと照らし直しの行。判定ごとの行は出さない） |
 
@@ -109,7 +109,7 @@ container run -d --name authzdesk.box -p 127.0.0.1:8805:8080 -v authzdesk-data:/
 
 ## 登録する
 
-登録は、authzdesk.box の中の命令 `/authzdesk` で打つ（server と同じ環境変数で、同じ DB と OpenFGA に当たる。命令の一覧と順は「[登録と付け外し](registry.md)」）。
+登録は、authzdesk.box の中の命令 `/authzdesk` で打つ（server と同じ環境変数で、同じ DB と OpenFGA に当たる。命令の一覧と順は「[登録と付け外し](registry.md)」。使い手を足す時の流れと IdP の用意は「[使い手を足す](clients.md)」）。
 
 ```sh
 container exec authzdesk.box /authzdesk app add webcapture --subjects people
