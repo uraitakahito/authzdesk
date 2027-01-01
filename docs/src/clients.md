@@ -34,14 +34,16 @@ Floci は、プールと利用者を memory に持つ。container が作り直�
 - app client。`idp:bootstrap` が作らない client（authzdesk の物・ほかの使い手の物）は無くなる。
 - 全ての利用者の `sub`（同じ名で作り直されても、`sub` は替わる）。`idp:bootstrap` が作らない群と利用者は無くなる。
 
-authzdesk に付けた権限（組の管理者・区分の閲覧と編集）は古い `sub` を指したまま残り、新しい `sub` の人には何も付いていない。付け直すまで、使い手の書く操作と、authzdesk の画面の付け外しは通らない。戻す手順（1〜5 は DevOps Engineer メンバー。authzdesk.box を起こし直すので、止まる間を使い手に前もって知らせる）:
+authzdesk に付けた権限（組の管理者・区分の閲覧と編集）は古い `sub` を指したまま残り、新しい `sub` の人には何も付いていない。新しくサインインした人には、付け直すまで、使い手の書く操作と、authzdesk の画面の付け外しは通らない（作り直しの前に authzdesk の画面にサインインしていた session は、古い `sub` のまま 8 時間まで残る。session は volume の表に在り、起こし直しでも消えない）。戻す手順（1〜5 は DevOps Engineer メンバー。authzdesk.box を起こし直すので、止まる間を使い手に前もって知らせる）:
 
-1. 新しいプールの id を引く（Floci の `ListUserPools` で、プールの名から引く。IdP の持ち主から受けてもよい）。
+- プールが無いまま（capture-ledger の `stack:up` だけが打たれた時など）は、authzdesk の区分の画面が「IdP にプールが無い」の 503 になる。IdP の持ち主がプールを作り直す（capture-ledger の `dev:up --from idp`）のを待ってから、下の 1 に進む。
+
+1. 新しいプールの id を引く（Floci の `ListUserPools` で、プールの名から引く。名は今は `capture-ledger-dev` で、capture-ledger の `idp:bootstrap` が決める。IdP の持ち主から受けてもよい）。
 2. authzdesk の client を、前と同じ形で作り直す（上の「IdP の app client」）。ほかの使い手の client も、それぞれの形で作り直す。
 3. `idp:bootstrap` が作らない群と利用者を作り直す。群の名は、組の登録（`tenant add --groups`）と字で同じにする（組の群を替える命令は無い）。
 4. authzdesk.box を新しい値で起こし直す: 止めて消し、「動かす」の「起こす」の 5 を、新しい `AUTHZDESK_OIDC_ISSUER`・`AUTHZDESK_OIDC_BACKCHANNEL`・`AUTHZDESK_OIDC_CLIENT_ID`・`AUTHZDESK_IDP_USER_POOL_ID` で打つ（volume `authzdesk-data` はそのまま付ける。登録と付け外しの記録は残る）。使い手の設定（issuer・client の id）も替えて起こし直す。
 5. 組の管理者を付け直す: 新しい `sub` を Floci の `AdminGetUser`（利用者の名から）で引き、`manager add <使い手>/<組> user:idp/<新しい sub> --by <名>` で付けてから、`manager remove <使い手>/<組> user:idp/<古い sub> --by <名>` で古い方を外す。
-6. 組の管理者が、画面で区分の閲覧と編集を付け直す。古い `sub` は、区分の画面で「群に居ない」の印で `sub` のまま出るので、外してから、新しい人を付ける。
+6. 組の管理者が、画面でサインアウトしてからサインインし直し（作り直しの前の session は古い `sub` のままで、5 の後は管理者でないので、区分が一覧に出ない）、区分の閲覧と編集を付け直す。古い `sub` は、区分の画面で「群に居ない」の印で `sub` のまま出るので、外してから、新しい人を付ける。
 7. 「動かす」の「確かめる」の 3（新しい管理者の `sub` で）・5・6 をする。
 
 - 古い `sub` が誰だったかは、authzdesk からは引けない（画面は「群に居ない」人の名を出せない。記録の `by` は、命令なら `cli:<名>`、画面ならした人の `user:idp/<sub>`）。作り直しを前もって知れた時は、区分の画面で、付いている人の名と `sub` の対を控えておくと、6 で付け直す相手を決めやすい。
