@@ -29,13 +29,13 @@ image に入っているのは、server の binary `/authzdesk-server`（ENTRYPO
 | `AUTHZDESK_OPENFGA_URL` | `http://authzdesk-openfga.box:8081`（OpenFGA の gRPC の口） |
 | `AUTHZDESK_OPENFGA_STORE_ID`・`AUTHZDESK_OPENFGA_MODEL_ID` | 下の「store と model を作る」で出た id |
 | `AUTHZDESK_OPENFGA_TOKEN` | OpenFGA の preshared key（OpenFGA に渡した物と同じ字。下の `authzdesk.env` で渡す） |
-| `AUTHZDESK_OIDC_ISSUER` | `http://127.0.0.1:4566/us-east-1_43d2d07e0`（ブラウザが行く認可の道の頭で、token の `iss` と字で照らす値） |
-| `AUTHZDESK_OIDC_BACKCHANNEL` | `http://idp.capture-ledger:4566/us-east-1_43d2d07e0`（IdP の Floci の container の名。同じ default の network） |
-| `AUTHZDESK_OIDC_CLIENT_ID` | IdP に登録した authzdesk の client |
+| `AUTHZDESK_OIDC_ISSUER` | `http://127.0.0.1:8814/us-east-1_6ebf15f14`（ブラウザが行く認可の道の頭で、token の `iss` と字で照らす値） |
+| `AUTHZDESK_OIDC_BACKCHANNEL` | `http://idp.box:4566/us-east-1_6ebf15f14`（共有の IdP の Floci の container の名。同じ default の network） |
+| `AUTHZDESK_OIDC_CLIENT_ID` | IdP に登録した authzdesk の client（名 `authzdesk-ui`）の id |
 | `AUTHZDESK_PUBLIC_URL` | `http://127.0.0.1:8805` |
-| `AUTHZDESK_IDP_USER_POOL_ID` | IdP のプール（`us-east-1_43d2d07e0`） |
+| `AUTHZDESK_IDP_USER_POOL_ID` | IdP のプール（名 `shared-dev`・id `us-east-1_6ebf15f14`） |
 
-- Floci の discovery は、要求の `Host` に依らず、認可・token・JWKS の道を `http://127.0.0.1:4566/…` で返す（2026-11-29 に 2 つの `Host` で確かめた）。だから、認可の道はブラウザが行ける名のままで、token と JWKS は backchannel（`idp.capture-ledger:4566`）に読み替わる。
+- Floci の discovery は、要求の `Host` に依らず、認可・token・JWKS の道を `http://127.0.0.1:8814/…` で返す（2027-01-01 に、共有の IdP で 2 つの `Host` で確かめた）。だから、認可の道はブラウザが行ける名のままで、token と JWKS は backchannel（`idp.box:4566`）に読み替わる。
 - container の中の `127.0.0.1` は container 自身なので、server が行く先（OpenFGA・IdP）は、みな container の名で書く。
 
 ## 起こす
@@ -90,11 +90,11 @@ container run -d --name authzdesk.box -p 127.0.0.1:8805:8080 -v authzdesk-data:/
   --env-file ~/.config/authzdesk/authzdesk.env \
   -e AUTHZDESK_OPENFGA_URL=http://authzdesk-openfga.box:8081 \
   -e AUTHZDESK_OPENFGA_STORE_ID=<store> -e AUTHZDESK_OPENFGA_MODEL_ID=<model> \
-  -e AUTHZDESK_OIDC_ISSUER=http://127.0.0.1:4566/us-east-1_43d2d07e0 \
-  -e AUTHZDESK_OIDC_BACKCHANNEL=http://idp.capture-ledger:4566/us-east-1_43d2d07e0 \
+  -e AUTHZDESK_OIDC_ISSUER=http://127.0.0.1:8814/us-east-1_6ebf15f14 \
+  -e AUTHZDESK_OIDC_BACKCHANNEL=http://idp.box:4566/us-east-1_6ebf15f14 \
   -e AUTHZDESK_OIDC_CLIENT_ID=<client> \
   -e AUTHZDESK_PUBLIC_URL=http://127.0.0.1:8805 \
-  -e AUTHZDESK_IDP_USER_POOL_ID=us-east-1_43d2d07e0 \
+  -e AUTHZDESK_IDP_USER_POOL_ID=us-east-1_6ebf15f14 \
   ghcr.io/uraitakahito/authzdesk@sha256:<digest>
 ```
 
@@ -153,7 +153,7 @@ container delete authzdesk.box
    rm /tmp/authzdesk-smoke-auth
    ```
 4. `container stop authzdesk.box` と `container start authzdesk.box` の後も、3 の鍵で判定が答え、`container exec authzdesk.box /authzdesk key list devops-smoke` に鍵が残る（DB が volume に在る）。
-5. `curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' http://127.0.0.1:8805/auth/login` が `303` で、`Location` が `http://127.0.0.1:4566/` で始まる（ブラウザが行ける認可の道）。
+5. `curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' http://127.0.0.1:8805/auth/login` が `303` で、`Location` が `http://127.0.0.1:8814/` で始まる（ブラウザが行ける認可の道）。
 6. ブラウザでサインインし、区分の画面（`/area?name=<区分>`）で群の人の一覧が引ける（503 にならない。backchannel で IdP の `ListUsersInGroup` に届いている）。
 7. `lsof -nP -iTCP:8805 -sTCP:LISTEN` が `127.0.0.1:8805` だけを出す（`*:` で始まる行があれば LAN に開いている）。
 8. `container logs authzdesk.box` の頭の行が `authzdesk <version> listen=0.0.0.0:8080` で終わる。403 になる時は、`refused` の行（`reason="host"` は `Host` が `127.0.0.1`・`localhost` でない、`reason="origin"` はよその `Origin` の付いた書く要求）を読む。

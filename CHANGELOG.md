@@ -5,6 +5,7 @@
 ## Unreleased
 
 - 本: 「使い手を足す」の頁を足した（足す流れと誰がするか・IdP の app client・IdP を作り直した時に権限を付け直す手順・container の中から訊く時は `Host: 127.0.0.1` を付ける事）。「動かす」の、container の中から名で訊くと 403 とだけ書いていた所を、`Host: 127.0.0.1` を付ければ届くと直した。API・画面・設定・DB の移行・呼ぶ先（OpenFGA）は変わらない
+- 本: 手元の IdP を、共有の container `idp.box`（host から `127.0.0.1:8814`・container から `idp.box:4566`・プール `shared-dev`）に合わせて書き直した（「動かす」の設定の値と起こす手と確かめの 5・「画面とサインイン」・「使い手を足す」の IdP の app client の作り手）。共有の IdP はプールを volume に持つので、「使い手を足す」の「IdP を作り直した時」を、起こし直しでは何も替わらない形にし、権限を付け直す手順はプールを新しく作った時だけの物にした。API・画面・設定の名・DB の移行・呼ぶ先（OpenFGA）は変わらない
 - CI と release の image の build で、元の image（`public.ecr.aws/docker/library/rust`）を build の前に `ci/pull-image.sh` で取るようにした。取り損ねたら取りだけをやり直し、ECR Public が送り元の IP の月の上限（`toomanyrequests: Data limit exceeded`。GitHub の runner は IP を共用し、待っても直らない）で断った時と、取り直しを使い切った時は、同じ digest を予備の `mirror.gcr.io/library/rust` から取って build する（docker build に `--build-context` で渡す）。前は docker build の中の 1 回の取りだけで、断られると落ちていた。API・画面・設定・DB の移行・呼ぶ先（OpenFGA）は変わらない（t-8z27）
 
 ## 0.1.1

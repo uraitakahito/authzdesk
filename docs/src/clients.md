@@ -21,26 +21,38 @@ authzdesk に判定を訊く道具（使い手）を 1 つ足す時の流れ。�
 - **authzdesk は使い手の app client を見ない。** 判定の API が受けるのは、使い手の鍵と、主体の字（`user:idp/<sub>`）だけ。人の token を確かめて、その `sub` から主体の字を作るのは使い手の仕事。authzdesk が token を確かめるのは自分の画面のサインインだけで、そこでは `client_id` が authzdesk の client の token しか受けない（使い手の client の token で authzdesk の画面には入れない）。
 - 使い手が人の token を受けるなら、使い手ごとに app client を作る（前例: capture-ledger は、画面・CLI・機械の呼び手ごとに client を分けている。authzdesk も自分の client を 1 つ持つ）。
 - **client は、authzdesk が群を引くプールと同じプールに作る。** 主体の字は発行元を持たず（`user:idp/<sub>`）、authzdesk が群の人を引くのは `AUTHZDESK_IDP_USER_POOL_ID` の 1 つのプールだけ。別のプールの利用者は、どの群にも居ない人として扱われ、画面で付けられない。
-- 手元の IdP は、Amazon Cognito を真似る代役の Floci（container `idp.capture-ledger`・host の口 `127.0.0.1:4566`）で、authzdesk の物ではない（今は capture-ledger の開発の一式が立てる）。プールと capture-ledger の client は、capture-ledger の `idp:bootstrap` が作る。authzdesk 自身の client は、v0.1.0 を起こす前に DevOps Engineer メンバーが Floci の Cognito の API（`CreateUserPoolClient`）で足した（public・client secret 無し・認可 code の流れ・scope `openid`・戻り先は `http://127.0.0.1:8805/auth/callback`。capture-ledger の画面の client と同じ形）。
-- **ほかの使い手の client を、誰がどの道具で作るか（capture-ledger の道具に足すか、別の手で作るか）は、決まっていない。** 決まってから、ここに書く。決まるまでは、使い手を作る人が IdP の持ち主に頼み、作った形（client の名・流れ・戻り先）を使い手の本に残す。
-- **ここに書いたのは今の形。** IdP は、capture-ledger の開発の一式から別の置き場へ移す見込みで、移した後は、app client の作り方と、下の「IdP を作り直した時」の扱いが替わる見込み（移した後の形は決まっていない）。
+- 手元の IdP は、Amazon Cognito を真似る代役の Floci の共有の container `idp.box`（host からは `http://127.0.0.1:8814`、同じ default の network の container からは `http://idp.box:4566`）で、authzdesk の物ではない。プールは 1 つ（名 `shared-dev`）で、手元で人を名乗らせる製品が全て同じプールを使う。IdP を立てる・プールと人の利用者と群を作るのは IdP の持ち主で、形と手順は capture-ledger の本の「共有の IdP」の頁に在る。
+- authzdesk 自身の client（名 `authzdesk-ui`）は、IdP の持ち主が Cognito の API（`CreateUserPoolClient`）で作った（public・client secret 無し・認可 code の流れ・scope `openid`・戻り先は `http://127.0.0.1:8805/auth/callback`）。authzdesk は client を作る道具を持たない。
+- **ほかの使い手の client は、使い手が自分の道具で作る（名は `<使い手>-<役>`。capture-ledger は `idp:bootstrap` で作る）。道具を持たない使い手は、IdP の持ち主に頼む。** 作った形（client の名・流れ・戻り先）は使い手の本に残す。プールが 1 つなので、client・群・利用者は消さない（使わなくなった client も残す）。
 - 手元の代役の身元の確かめは、本物の Cognito ほど強くない（capture-ledger の本が書くとおり、Floci に届く process は、だれでも利用者を作り、その token を取れる）。手元では、authzdesk の判定は「token を出した者が本人か」までは守らない。
 
 ## IdP を作り直した時
 
-Floci は、プールと利用者を memory に持つ。container が作り直されると（capture-ledger の `stack:up` など、capture-ledger の開発の手で起きる。capture-ledger の本の開発の環境の頁）、プールが消え、capture-ledger の `idp:bootstrap`（`dev:up` が打つ）がプールを作り直す。その時、次が替わる:
+共有の IdP は、プールと利用者を volume（今は `idp-data-v1`）に持つ。container を止めて起こしても、消して同じ volume で作り直しても、プールの id・app client の id・群と利用者・利用者の `sub`・署名の鍵は替わらない（IdP の持ち主が 2027-01-01 に確かめた。capture-ledger の本の「共有の IdP」）。だから authzdesk の側では、設定も、付けた権限（`user:idp/<sub>`）も、そのままでよい。
+
+- 版を上げる時は、IdP の持ち主が、上げた後もこれらが前と同じかを確かめる（capture-ledger の本の「共有の IdP」の「版を上げる」）。替わっていたら、下の「プールを新しく作った時」の手順をする。
+- 控えから戻した時は、プール・client・利用者・`sub` は控えの時のまま残り、控えの後に足した client・群・利用者だけが無くなる。無くなった物は、IdP の持ち主に作り直しを頼む（利用者は、前と同じ `sub` で作ってもらう。下の「プールを新しく作った時」）。
+
+- 残らないのは、サインインの途中の状態（認可の code など）だけ。IdP を起こし直した時にサインインの途中だった人は、サインインをやり直す。
+- IdP が止まっている間は、authzdesk の画面のサインインと、区分の画面の群の人の一覧と、人を付ける操作が通らない（「[画面とサインイン](ui.md)」の「人を選ぶ（IdP の群）」）。判定の API は IdP に行かないので、そのまま答える。IdP が戻れば、authzdesk を起こし直さずに通る。
+
+### プールを新しく作った時
+
+volume が失われ、控えからも戻せずに、IdP の持ち主がプールを新しく作った時（IdP の決まりではプールも volume も消さないので、ふだんは起きない）は、次が替わる:
 
 - プールの id（issuer の終わりと `AUTHZDESK_IDP_USER_POOL_ID`）。出ていた token は全て通らなくなる。
-- app client。`idp:bootstrap` が作らない client（authzdesk の物・ほかの使い手の物）は無くなる。
-- 全ての利用者の `sub`（同じ名で作り直されても、`sub` は替わる）。`idp:bootstrap` が作らない群と利用者は無くなる。
+- app client。authzdesk の物も、ほかの使い手の物も、作り直すまで無い。
+- 全ての利用者の `sub`（同じ名で作り直されても、`sub` は替わる）。群と利用者も、作り直すまで無い。
 
-authzdesk に付けた権限（組の管理者・区分の閲覧と編集）は古い `sub` を指したまま残り、新しい `sub` の人には何も付いていない。新しくサインインした人には、付け直すまで、使い手の書く操作と、authzdesk の画面の付け外しは通らない（作り直しの前に authzdesk の画面にサインインしていた session は、古い `sub` のまま 8 時間まで残る。session は volume の表に在り、起こし直しでも消えない）。戻す手順（1〜5 は DevOps Engineer メンバー。authzdesk.box を起こし直すので、止まる間を使い手に前もって知らせる）:
+前の `sub` が分かれば、IdP の持ち主は、利用者を前と同じ `sub` で作れる（今の版の Floci では `AdminCreateUser` に `sub` を渡す。capture-ledger の本の「共有の IdP」）。全ての人を前の `sub` で作れたら、付けた権限はそのまま当たり、下の 5 と 6 は要らない。
 
-- 作り直しの前から起きている authzdesk では、区分の画面に付いた人が全て「群に居ない」（`sub` のまま）で出る（authzdesk はプールが在るかを起きた後に 1 度だけ見るので、プールが無い間も、新しいプールができた後も、4 で起こし直すまで同じ）。authzdesk を起こし直した後にプールが無ければ「IdP にプールが無い」の 503 になる。どちらでも、管理者は 6 まで画面で人を外さない。プールが無いまま（capture-ledger の `stack:up` だけが打たれた時など）なら、IdP の持ち主がプールを作り直す（capture-ledger の `dev:up --from idp`）のを待ってから、下の 1 に進む。
+authzdesk に付けた権限（組の管理者・区分の閲覧と編集）は古い `sub` を指したまま残り、新しい `sub` の人には何も付いていない。新しくサインインした人には、付け直すまで、使い手の書く操作と、authzdesk の画面の付け外しは通らない（作り直しの前に authzdesk の画面にサインインしていた session は、古い `sub` のまま 8 時間まで残る。session は volume の表に在り、起こし直しでも消えない）。戻す手順（1〜5 は DevOps Engineer メンバー。2 と 3 は IdP の持ち主に頼む。authzdesk.box を起こし直すので、止まる間を使い手に前もって知らせる）:
 
-1. 新しいプールの id を引く（Floci の `ListUserPools` で、プールの名から引く。名は今は `capture-ledger-dev` で、capture-ledger の `idp:bootstrap` が決める。IdP の持ち主から受けてもよい）。
-2. authzdesk の client を、前と同じ形で作り直す（上の「IdP の app client」）。ほかの使い手の client も、それぞれの形で作り直す。
-3. `idp:bootstrap` が作らない群と利用者を作り直す。群の名は、組の登録（`tenant add --groups`）と字で同じにする（組の群を替える命令は無い）。
+- 作り直しの前から起きている authzdesk では、区分の画面に付いた人が全て「群に居ない」（`sub` のまま）で出る（authzdesk はプールが在るかを起きた後に 1 度だけ見るので、プールが無い間も、新しいプールができた後も、4 で起こし直すまで同じ）。authzdesk を起こし直した後にプールが無ければ「IdP にプールが無い」の 503 になる。どちらでも、管理者は 6 まで画面で人を外さない。プールが無いままなら、IdP の持ち主がプールを作り直すのを待ってから、下の 1 に進む。
+
+1. 新しいプールの id を引く（Floci の `ListUserPools` で、プールの名 `shared-dev` から引く。IdP の持ち主から受けてもよい）。
+2. authzdesk の client（`authzdesk-ui`）を、前と同じ形で作り直す（上の「IdP の app client」）。ほかの使い手の client も、それぞれの道具か IdP の持ち主が、それぞれの形で作り直す。
+3. 組の群と、群に入れる利用者を作り直す。群の名は、組の登録（`tenant add --groups`）と字で同じにする（組の群を替える命令は無い）。
 4. authzdesk.box を新しい値で起こし直す: 止めて消し、「動かす」の「起こす」の 5 を、新しい `AUTHZDESK_OIDC_ISSUER`・`AUTHZDESK_OIDC_BACKCHANNEL`・`AUTHZDESK_OIDC_CLIENT_ID`・`AUTHZDESK_IDP_USER_POOL_ID` で打つ（volume `authzdesk-data` はそのまま付ける。登録と付け外しの記録は残る）。使い手の設定（issuer・client の id）も替えて起こし直す。
 5. 組の管理者を付け直す: 新しい `sub` を Floci の `AdminGetUser`（利用者の名から）で引き、`manager add <使い手>/<組> user:idp/<新しい sub> --by <名>` で付けてから、`manager remove <使い手>/<組> user:idp/<古い sub> --by <名>` で古い方を外す。
 6. 組の管理者が、画面でサインアウトしてからサインインし直し（作り直しの前の session は古い `sub` のままで、5 の後は管理者でないので、区分が一覧に出ない）、区分の閲覧と編集を付け直す。古い `sub` は、区分の画面で「群に居ない」の印で `sub` のまま出るので、外してから、新しい人を付ける。
