@@ -59,6 +59,6 @@ token の確かめ（access token だけを使う）:
 | `AUTHZDESK_PUBLIC_URL` | ブラウザが authzdesk に来る頭。callback は `<頭>/auth/callback`（IdP の登録と字で合わせる） | 無い |
 | `AUTHZDESK_IDP_USER_POOL_ID` | 群の人を引く IdP のプール | 無い |
 
-container の中で authzdesk を動かすと、issuer の `127.0.0.1:4566` は container 自身を指す。その時は、`AUTHZDESK_OIDC_BACKCHANNEL` に container から IdP に届く名を入れる（issuer はブラウザと token の `iss` に合わせたまま）。
+container の中で authzdesk を動かすと、issuer の `127.0.0.1:8814` は container 自身を指す。その時は、`AUTHZDESK_OIDC_BACKCHANNEL` に container から IdP に届く名を入れる（issuer はブラウザと token の `iss` に合わせたまま）。
 
 期限の切れた session の行は、付け外しの照らし直しの回し（`AUTHZDESK_RECONCILE_SECS`）ごとに消す。
