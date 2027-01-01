@@ -58,13 +58,15 @@ for file in "$@"; do
 done
 
 [ -z "$args_file" ] || : >"$args_file"
-# 長さは、script の始めからの秒（base + SECONDS）で数える。予備に替える時は、SECONDS を 0 に戻し、それまでの秒を base に足す。
-SECONDS=0
-base=0
+# 長さは、時計（date +%s）で数える。bash の SECONDS でなく date で読むのは、試験（ci/test-pull-image.sh）が偽の date と sleep で
+# 時計を作り物にし、取りの回数を load の高さに依らずに決めるため（本物の時計で数えると、load が高い時に偽の docker を起こす手間が
+# 長さを食い、取りの回数が減って試験が揺れた）。
+now() { date +%s; }
+started=$(now)
 log=$(mktemp)
 trap 'rm -f "$log"' EXIT
 
-# 1 つの置き場から取る（$2 は、予備なら mirror。$3 は長さを数え始めた時の、script の始めからの秒）。
+# 1 つの置き場から取る（$2 は、予備なら mirror。$3 は長さを数え始めた時刻（date +%s））。
 # 0 = 取れた・3 = 月の上限で断られた・4 = 長さを使い切っても取れなかった。
 # login の断りと書き違いは、その場で落ちる。
 pull() {
@@ -92,7 +94,7 @@ pull() {
     why="誤りが返った"
     # 124 は timeout が切った印。TERM で終わらず KILL で切った時は 137。
     case "$code" in 124 | 137) why="${try_seconds} 秒で終わらないので切った" ;; esac
-    spent=$((base + SECONDS - start))
+    spent=$(($(now) - start))
     left=$((total_seconds - spent))
     # 長さの終わりまで待った後の回（下の last）なら、時計を読み直さずに終える。終わりの回は長さのちょうど境に来るので、
     # 1 秒刻みの壁の時計で決めると、時計が少しでも戻る・遅れて読めると「まだ残りがある」と出て、取りが 1 回増える
@@ -114,7 +116,7 @@ pull() {
 
 for ref in "${refs[@]}"; do
   code=0
-  pull "$ref" "" 0 || code=$?
+  pull "$ref" "" "$started" || code=$?
   if [ "$code" -eq 0 ]; then
     echo "取った: $ref"
     continue
@@ -134,9 +136,7 @@ for ref in "${refs[@]}"; do
     *) echo "::warning::$ref を ECR Public から取れなかった。落ちる前に、同じ digest を $mirror から取る" ;;
   esac
   code=0
-  base=$((base + SECONDS))
-  SECONDS=0
-  pull "$mirror" mirror "$base" || code=$?
+  pull "$mirror" mirror "$(now)" || code=$?
   if [ "$code" -ne 0 ]; then
     echo "::error::予備の $mirror も取れなかった"
     exit 1
