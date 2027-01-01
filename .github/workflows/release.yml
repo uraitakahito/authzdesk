@@ -1,14 +1,14 @@
 name: release
-# tag（v<版>）を打つと、image を作り、確かめてから、ghcr.io に置き、release を書く。
+# tag（v<バージョン>）を打つと、image を作り、確かめてから、ghcr.io に置き、release を書く。
 #
 # image は public になる。だから、確かめ（check）と置く（push）を別の job にし、
-#   - check: 書き込みの権限を持たない。tag と版・image の build・中身の一覧・設定・秘密の走査・本物の OpenFGA と並べて動くかを見て、
+#   - check: 書き込みの権限を持たない。tag とバージョン・image の build・中身の一覧・設定・秘密の走査・本物の OpenFGA と並べて動くかを見て、
 #     image を file にして渡す
 #   - push: check が通った時だけ動く。渡された file（確かめたその image）を、作り直さずに置き、release に digest と中身の一覧を書く
 # とする。確かめが 1 つでも落ちれば、push は動かず、何も外に出ない。image は手で出さない（docs/src/release.md の「release を出す」）。
 # 登録の命令（binary authzdesk）は image の中に在る（container の中で打つ）ので、release に付ける file は無い。
 #
-# どの tag も Containerfile で作り、空の image の中で動くかを見る。tag に「-rc.」の付く物（v<版>-rc.<n>）は、GitHub の pre-release にする。
+# どの tag も Containerfile で作り、空の image の中で動くかを見る。tag に「-rc.」の付く物（v<バージョン>-rc.<n>）は、GitHub の pre-release にする。
 on:
   push:
     tags: ["v*"]
@@ -36,7 +36,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - name: tag が Cargo.toml の版と CHANGELOG.md の節に合い、main の上にあるか
+      - name: tag が Cargo.toml のバージョンと CHANGELOG.md の節に合い、main の上にあるか
         run: |
           ci/check-release-version.sh "$GITHUB_REF_NAME"
           git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "tag が main の上に無い" >&2; exit 1; }
@@ -53,13 +53,13 @@ jobs:
             --label "org.opencontainers.image.version=${GITHUB_REF_NAME#v}" \
             --label "org.opencontainers.image.revision=$GITHUB_SHA" \
             .
-      - name: gitleaks を入れる（版と checksum を固定）
+      - name: gitleaks を入れる（バージョンと checksum を固定）
         run: |
           curl -fsSL -o "$RUNNER_TEMP/gitleaks.tar.gz" \
             "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_arm64.tar.gz"
           echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/gitleaks.tar.gz" | sha256sum -c -
           sudo tar -xzf "$RUNNER_TEMP/gitleaks.tar.gz" -C /usr/local/bin gitleaks
-      - name: fga を入れる（版と checksum を固定）
+      - name: fga を入れる（バージョンと checksum を固定）
         run: |
           curl -fsSL -o "$RUNNER_TEMP/fga.tar.gz" \
             "https://github.com/openfga/cli/releases/download/v${FGA_VERSION}/fga_${FGA_VERSION}_linux_arm64.tar.gz"
@@ -86,7 +86,7 @@ jobs:
   push:
     needs: check
     runs-on: ubuntu-24.04-arm
-    # ふだんは 20 秒ほど。image を置いた後で切れると版が半分だけ出た形になるので、余りを多めに取る。
+    # ふだんは 20 秒ほど。image を置いた後で切れるとバージョンが半分だけ出た形になるので、余りを多めに取る。
     timeout-minutes: 30
     permissions:
       contents: write # release を書く
@@ -108,7 +108,7 @@ jobs:
           echo "$WANT  out/image.tar.gz" | sha256sum -c -
           gunzip -c out/image.tar.gz | docker load
       # 同じ tag がもう在る時: 確かめた image と同じ物なら、push だけを飛ばして先へ進む（push の後の step が落ちた回を、
-      # 流し直して終えられるように）。違う物なら止める（同じ tag を置き直さない。版を上げて出し直す）。
+      # 流し直して終えられるように）。違う物なら止める（同じ tag を置き直さない。バージョンを上げて出し直す）。
       # 同じかは、image の config の digest（中身で決まる。確かめた file の manifest.json と、置いてある manifest の .config.digest）で見る。
       # 在るかは ci/check-image-absent.sh が見る（0 = 無い・1 = ある・ほか = 決められない）。決められない時は、無いと見なさずに止める。
       - name: ghcr.io に置く（同じ tag が在れば、同じ image の時だけ先へ進む）
@@ -135,7 +135,7 @@ jobs:
             fi
             got=$(jq -r '.config.digest // empty' "$RUNNER_TEMP/remote.json")
             if [ "$got" != "sha256:$want" ]; then
-              echo "$IMAGE:$GITHUB_REF_NAME は、もうあり、確かめた image と違う（置いてある config ${got:-（読めない）}・確かめた物 sha256:$want）。同じ tag を置き直さない（版を上げて出し直す）" >&2
+              echo "$IMAGE:$GITHUB_REF_NAME は、もうあり、確かめた image と違う（置いてある config ${got:-（読めない）}・確かめた物 sha256:$want）。同じ tag を置き直さない（バージョンを上げて出し直す）" >&2
               exit 1
             fi
             echo "$IMAGE:$GITHUB_REF_NAME は、確かめた image と同じ物がもうある。push を飛ばして先へ進む"
@@ -164,7 +164,7 @@ jobs:
             echo "digest: \`$DIGEST\`"
             echo
             case "$GITHUB_REF_NAME" in
-              *-rc.*) echo "rc: 次の版の候補（pre-release）。"; echo ;;
+              *-rc.*) echo "rc: 次のバージョンの候補（pre-release）。"; echo ;;
             esac
             echo "変えたことは [CHANGELOG.md]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/CHANGELOG.md)。動かし方は [動かす](https://uraitakahito.github.io/authzdesk/run.html)。"
             echo

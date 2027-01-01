@@ -76,7 +76,7 @@ copy_out() {
 }
 trap 'cleanup; copy_out' EXIT
 
-# 1. oha（版と digest を確かめる。作業の folder はほかの人も書けるので、走らせる前にも毎回見る）。
+# 1. oha（バージョンと digest を確かめる。作業の folder はほかの人も書けるので、走らせる前にも毎回見る）。
 oha="$work/tools/oha-linux-arm64"
 if [ ! -x "$oha" ] || [ "$(sha "$oha")" != "$OHA_SHA256" ]; then
   gh release download "$OHA_VERSION" --repo hatoo/oha -p oha-linux-arm64 -D "$work/tools" --clobber

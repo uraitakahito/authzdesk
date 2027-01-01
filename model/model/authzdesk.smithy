@@ -29,7 +29,7 @@ service Authzdesk {
     ]
 }
 
-/// 動いているかと、版と、authzdesk の今の時刻。呼ぶ先（OpenFGA）には依らない。資格は要らない。
+/// 動いているかと、バージョンと、authzdesk の今の時刻。呼ぶ先（OpenFGA）には依らない。資格は要らない。
 @readonly
 @auth([])
 @http(method: "GET", uri: "/healthz")
@@ -45,7 +45,7 @@ service Authzdesk {
 @httpResponseTests([
     {
         id: "GetHealthResponse"
-        documentation: "状態・版・今の時刻を返す"
+        documentation: "状態・バージョン・今の時刻を返す"
         protocol: restJson1
         code: 200
         headers: { "Content-Type": "application/json" }

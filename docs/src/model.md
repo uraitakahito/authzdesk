@@ -35,7 +35,7 @@ API は Smithy で定義する（repo の `model/`）。castlist と同じく、
 
 | 操作 | 道 | 中身 |
 |---|---|---|
-| `GetHealth` | `GET /healthz` | 生きているか・版・今の時刻。資格は要らない |
+| `GetHealth` | `GET /healthz` | 生きているか・バージョン・今の時刻。資格は要らない |
 | `Check` | `POST /api/check` | 主体（`subject`）が区分（`area`）に関係（`relation`）を持つか（`allowed`） |
 | `CheckBatch` | `POST /api/check-batch` | 問いを 50 件まで 1 度に。答えは問いと同じ順で、項目ごとに `allowed` か `error` |
 

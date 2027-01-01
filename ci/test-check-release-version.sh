@@ -43,11 +43,11 @@ changelog='# 変えたこと
 
 ## 0.1.0
 
-- 初めの版。'
+- 初めのバージョン。'
 
 repo "$work/good" "$cargo" "$changelog"
-expect "tag と版が同じ" 0 v0.1.0 "$work/good"
-expect "tag の版が違う" 1 v0.1.1 "$work/good"
+expect "tag とバージョンが同じ" 0 v0.1.0 "$work/good"
+expect "tag のバージョンが違う" 1 v0.1.1 "$work/good"
 expect "tag の頭に v が無い" 1 0.1.0 "$work/good"
 expect "tag の後ろに字が足してある" 1 v0.1.0-rc1 "$work/good"
 expect "tag が空" 1 "" "$work/good"
@@ -65,18 +65,18 @@ repo "$work/nosection" "$cargo" '# 変えたこと
 
 ## 0.0.9
 
-- 前の版。'
-expect "CHANGELOG.md にその版の節が無い" 1 v0.1.0 "$work/nosection"
+- 前のバージョン。'
+expect "CHANGELOG.md にそのバージョンの節が無い" 1 v0.1.0 "$work/nosection"
 repo "$work/prefix" "$cargo" '# 変えたこと
 
 ## 0.1.0-rc1
 
-- 前の版。'
+- 前のバージョン。'
 expect "節の名の頭だけが同じ" 1 v0.1.0 "$work/prefix"
 
 repo "$work/noversion" '[package]
 name = "authzdesk"' "$changelog"
-expect "Cargo.toml に版が無い" 1 v0.1.0 "$work/noversion"
+expect "Cargo.toml にバージョンが無い" 1 v0.1.0 "$work/noversion"
 
 if [ "$fail" -ne 0 ]; then
   echo "check-release-version.sh の試験に落ちた" >&2

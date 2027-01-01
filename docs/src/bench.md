@@ -5,7 +5,7 @@ authzdesk は判定のたびに OpenFGA に訊き、答えを覚えない（R1�
 1. **OpenFGA の天井**（段 1c）: authzdesk を通さず、OpenFGA の check だけ。手順は `bench/ceiling.sh`。
 2. **authzdesk の通し**（段 6）: authzdesk の `/api/check` と、使い手から見た往復。手順は `bench/through.sh`。
 
-どちらも CI では測らない（共有の runner では数が揺れる）。測った数は、版ごとにこのページに足す。
+どちらも CI では測らない（共有の runner では数が揺れる）。測った数は、バージョンごとにこのページに足す。
 
 ## 目当て
 
@@ -21,8 +21,8 @@ bench/ceiling.sh <結果を置く folder>
 
 - 使い捨ての container（名は `authzdesk-bench-*`・network `authzdesk-bench`）で、Postgres 17 と OpenFGA v1.10.2 を起こす。共有の環境（`authzdesk.box` など）には当てない。終わったら消す。
 - 組 100・区分 1,000・関係の組 9,300 を書く（`bench/seed.py`）。check の本文 2 万行で鍵を散らし、許すと許さないを混ぜる。一貫は authzdesk が使う `HIGHER_CONSISTENCY`。
-- 同じ network の Linux の container から、oha（版と digest を固める）で OpenFGA の check を直に投げる（host の中継を通さない）。並び 1・50・200 と、目当ての形（並び 50・1,000 件/秒を一定に）と、1,000・5,000・10,000 件/秒を一定に（並び 200）。1 回 20 秒。
-- container の `-c`・`-m` は環境変数で替えられる（既定は OpenFGA・Postgres・oha とも 4 CPU・1 GB）。結果の `summary.txt` の頭に、大きさと、使った image の digest と oha の版が出る。回ごとの行に、その回の始めと終わりの load average が出る。数は、そのとき並んで動いていたほかの仕事に左右されるので、load average と一緒に読む。
+- 同じ network の Linux の container から、oha（バージョンと digest を固める）で OpenFGA の check を直に投げる（host の中継を通さない）。並び 1・50・200 と、目当ての形（並び 50・1,000 件/秒を一定に）と、1,000・5,000・10,000 件/秒を一定に（並び 200）。1 回 20 秒。
+- container の `-c`・`-m` は環境変数で替えられる（既定は OpenFGA・Postgres・oha とも 4 CPU・1 GB）。結果の `summary.txt` の頭に、大きさと、使った image の digest と oha のバージョンが出る。回ごとの行に、その回の始めと終わりの load average が出る。数は、そのとき並んで動いていたほかの仕事に左右されるので、load average と一緒に読む。
 - 200 でない答えか、つなぎの誤り（時間切れ・切られた）が混ざった回は `INVALID` と出る（数えない）。関係の組を 9,300 みな書けなかった時・待ちが尽きた時は、測らずに止まる。
 - 前の回の残り（`authzdesk-bench-*` の container か network）が在ると、消さずに止まる。自分の残りなら、名を書いて消してから流し直す。
 - 要る物: Apple の container・`fga`（OpenFGA の CLI）・`python3`・`curl`・`gh`。口は seed に `127.0.0.1:18851` を使う（`HOST_PORT` で替えられる）。作業の folder は `/private/tmp/authzdesk-bench`。
@@ -64,7 +64,7 @@ bench/through.sh <結果を置く folder>
 - 本文は `/api/check` の形（`{"subject":"user:idp/…","relation":"can_view|can_edit|can_manage","area":"webcapture/t###/a#"}`）で 2 万行。問いの並びは天井の測りと同じ（`bench/seed.py --through`）。
 - 2 つの組で、同じ回を流す（並び 1・50・200、目当ての形（並び 50・1,000 件/秒を一定に）、1,000・5,000・10,000 件/秒を一定に（並び 200）。1 回 20 秒）:
   - **②**（`net-*`）: 同じ network の Linux の container の oha から、authzdesk の container に直に投げる（host の中継を通さない。`Host: 127.0.0.1` を付ける）。同じ条件で取った天井の数と比べれば、authzdesk が足した分の見当になる（下の「読み方」）。
-  - **③**（`host-*`）: host の oha（macOS の物。版と digest を固める）から `127.0.0.1:18857` に投げる。使い手から見た往復（目当て ⑩ はこれで決める）。
+  - **③**（`host-*`）: host の oha（macOS の物。バージョンと digest を固める）から `127.0.0.1:18857` に投げる。使い手から見た往復（目当て ⑩ はこれで決める）。
 - 最後に、目当て ⑩ を ③ の `host-q1000c50` で決めて `PASS` か `FAIL` を出す（990 件/秒以上・答えがみな 200・つなぎの誤りが無い・p99 20 ms 以下。`FAIL` の時も数を出す）。
 - `INVALID` の決まり・前の回の残りで止まること・`-c`・`-m` を環境変数で替えられること（authzdesk は `APP_CPUS`・`APP_MEM`。既定 4 CPU・1 GB）は、天井の測りと同じ。口は host の `127.0.0.1` の 18851（OpenFGA。seed に使う）と 18857（authzdesk）。
 

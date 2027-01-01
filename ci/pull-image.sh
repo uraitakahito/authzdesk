@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # file に書いた image（<registry>/<名>@sha256:<digest>）を、先に手元（runner）に取る。取り損ねたら、取りだけをやり直す。
-# 後の docker build は、取ってある物を使う。token-usage-view の ci/pull-image.sh（AI-123 の版）を写した物（t-8z27）。直す時は、あちらとそろえる。
+# 後の docker build は、取ってある物を使う。token-usage-view の ci/pull-image.sh（AI-123 のバージョン）を写した物（t-8z27）。直す時は、あちらとそろえる。
 # 訳: registry（ECR Public など）との通信は、たまに切れる。2026-12-16 は、docker build が元の image の層を取る途中で
 # 4 分止まり、DNS も引けずに落ちた（AI-90。その時の取り先は Docker Hub）。build ごとやり直すと、本物の落ちも 2 度流れて見えにくくなるので、やり直すのは取りだけ。
 # digest で固めてあるので、取り直しても中身は変わらない。

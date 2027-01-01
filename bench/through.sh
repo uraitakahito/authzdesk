@@ -91,7 +91,7 @@ copy_out() {
 }
 trap 'cleanup; copy_out' EXIT
 
-# 1. oha（② は Linux、③ は macOS の物。版と digest を確かめる。作業の folder はほかの人も書けるので、走らせる前にも毎回見る）。
+# 1. oha（② は Linux、③ は macOS の物。バージョンと digest を確かめる。作業の folder はほかの人も書けるので、走らせる前にも毎回見る）。
 oha_linux="$work/tools/oha-linux-arm64"
 oha_macos="$work/tools/oha-macos-arm64"
 if [ ! -x "$oha_linux" ] || [ "$(sha "$oha_linux")" != "$OHA_LINUX_SHA256" ]; then
