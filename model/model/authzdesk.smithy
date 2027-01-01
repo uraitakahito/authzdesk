@@ -2,7 +2,7 @@ $version: "2"
 
 // authzdesk（権限管理のサービス）の API。使い手（Web Capture など）が、主体が区分にその関係を持つかを訊く。
 // 判定のたびに OpenFGA に強い一貫で訊き、答えを覚えない（外した権限は、次の要求から効く）。
-// 付け外しの API と画面は、段 3・4 で足す。
+// 付け外しと画面は、この定義の外の手書きの道（crates/server/src/ui.rs）に在る。
 namespace ai.authzdesk
 
 use aws.protocols#restJson1
