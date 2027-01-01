@@ -119,7 +119,7 @@ container exec authzdesk.box /authzdesk manager add webcapture/acme user:idp/<su
 container exec authzdesk.box /authzdesk key issue webcapture   # 鍵の字は 1 度だけ出る。使い手の秘密の置き場に写す
 ```
 
-<!-- 前の見出し「止める・起こし直す・版を上げる」へのリンク（roster の設定に取り込んだ写しに在る）の着く所。消さない。 -->
+<!-- 前の見出し「止める・起こし直す・版を上げる」へのリンク（動かす環境の設定に在る）の着く所。消さない。 -->
 <div id="止める起こし直す版を上げる"></div>
 
 ## 止める・起こし直す・バージョンを上げる
