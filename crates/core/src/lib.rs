@@ -4,5 +4,5 @@
 pub mod area;
 pub mod credential;
 
-/// authzdesk の版（workspace の `Cargo.toml` の版。server の `/healthz` と CLI の `--version` が出す）。
+/// authzdesk のバージョン（workspace の `Cargo.toml` のバージョン。server の `/healthz` と CLI の `--version` が出す）。
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

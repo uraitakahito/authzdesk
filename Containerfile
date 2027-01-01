@@ -2,14 +2,14 @@
 # binary 2 つ・空の /data（DB の置き場）・/licenses（配る時に残す許しの文）だけを置く。
 # server は crates/server（package authzdesk-server・binary authzdesk-server）。image の中の path は /authzdesk-server。
 # 登録の命令は crates/cli（package authzdesk-cli・binary authzdesk）。image の中の path は /authzdesk（container の中で打つ）。
-# build の段の Rust の版は rust-toolchain.toml と合わせる（合わないと、build の中で別の版を取りに行く）。
+# build の段の Rust のバージョンは rust-toolchain.toml と合わせる（合わないと、build の中で別のバージョンを取りに行く）。
 # image は、Docker の公式の image の写し（Amazon の ECR Public）から取る。Docker Hub は、CI の runner の共用の login が断られると、
 # code と関わりなく build が落ちる（AI-92）。digest は Docker Hub の物と同じ。上げ方は docs/src/development.md の「道具」。
 # CI と release は、ECR Public が断ったら同じ digest を mirror.gcr.io から取る（ci/pull-image.sh --build-args。t-8z27）。
 FROM public.ecr.aws/docker/library/rust:1.100.0-alpine@sha256:8d0e82abfdf9a38071e07cabc5afba4ddbe077631a80e4e742a760c38beadc33 AS build
 RUN apk add --no-cache musl-dev curl
 # cargo-about（第三者の許しの文の一覧を作る道具）の release の binary。digest を確かめてから置く。
-# 版を上げる時は、版と 2 つの digest（release の *.sha256 の字）を一緒に替える。
+# バージョンを上げる時は、バージョンと 2 つの digest（release の *.sha256 の字）を一緒に替える。
 RUN set -eu; arch="$(uname -m)"; \
     case "$arch" in \
       aarch64) sum=eb4d9ff6ebd2518152a8308729431a04b3836e71d2bd5ead7aea69f91a71162e ;; \

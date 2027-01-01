@@ -1,6 +1,6 @@
 # 変えたこと
 
-版ごとに、API と画面と、呼ぶ先（OpenFGA）の要る版と、動かし方（設定）が変わったかを書く。release の tag は、その版の節（`## <版>`）が無いと通らない（`ci/check-release-version.sh`）。
+バージョンごとに、API と画面と、呼ぶ先（OpenFGA）の要るバージョンと、動かし方（設定）が変わったかを書く。release の tag は、そのバージョンの節（`## <バージョン>`）が無いと通らない（`ci/check-release-version.sh`）。
 
 ## Unreleased
 

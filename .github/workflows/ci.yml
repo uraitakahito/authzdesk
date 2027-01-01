@@ -27,7 +27,7 @@ jobs:
       - run: ci/check-wording.sh
       # 見張りが、そういう字を本当に当てるか（悪い例で、当たった file と行と NG の行が出る所まで見る）。
       - run: ci/test-check-wording.sh
-      # tag と版の突き合わせ（ci/check-release-version.sh）の試験。
+      # tag とバージョンの突き合わせ（ci/check-release-version.sh）の試験。
       - run: ci/test-check-release-version.sh
       # release の workflow が image を置く前に使う、同じ tag が無いかの確かめ（ci/check-image-absent.sh）の試験。
       - run: ci/test-check-image-absent.sh
@@ -41,13 +41,13 @@ jobs:
     # ふだんは 10 秒足らず（長くて 8 分足らず）。
     timeout-minutes: 10
     env:
-      # OpenFGA の CLI の版。上げる時は、release の file（linux amd64）の SHA-256（release の checksums.txt）も一緒に上げる
-      # （job openfga も。linux arm64 の物を使う job image と release.yml も、同じ版にそろえる）。
+      # OpenFGA の CLI のバージョン。上げる時は、release の file（linux amd64）の SHA-256（release の checksums.txt）も一緒に上げる
+      # （job openfga も。linux arm64 の物を使う job image と release.yml も、同じバージョンにそろえる）。
       FGA_VERSION: 0.8.2
       FGA_SHA256: e48c4a73cf68031fe9fc0827f1462a9b2d6981e3d2e9b82f1e1c2e120c293443
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: fga を入れる（版と checksum を固定）
+      - name: fga を入れる（バージョンと checksum を固定）
         run: |
           curl -fsSL -o "$RUNNER_TEMP/fga.tar.gz" \
             "https://github.com/openfga/cli/releases/download/v${FGA_VERSION}/fga_${FGA_VERSION}_linux_amd64.tar.gz"
@@ -65,14 +65,14 @@ jobs:
         with:
           # 定義を release の tag と比べるため、tag も取る。
           fetch-depth: 0
-      # 生成器が作った crate に流す rustfmt と、骨の試験の cargo を、rust-toolchain.toml の版にする。
+      # 生成器が作った crate に流す rustfmt と、骨の試験の cargo を、rust-toolchain.toml のバージョンにする。
       - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
-      # Smithy の CLI の zip（版と digest を ci/gen.sh が固め、毎回 digest を見る）・公開から 2 日たったと見た依存の印・
+      # Smithy の CLI の zip（バージョンと digest を ci/gen.sh が固め、毎回 digest を見る）・公開から 2 日たったと見た依存の印・
       # 生成器とその依存の jar（model/smithy-lock.json の一覧。ci/gen.sh が毎回 sha1 を見る）を cache に置き、毎回は取りに行かない（castlist と同じ）。
       # Smithy の CLI には Maven で依存を解かせないので、~/.m2 は使わない（AI-66）。
       # zip は今は CI の token を付けて取る（下の ci/gen.sh --check の段。t-24ys）が、Maven Central（pom・jar）は token で上限が上がらないので、cache は要る。
-      # cache の key の頭に Smithy の版を入れる（下の restore-keys で、同じ版の cache だけを戻すため。pagetray と同じ）。
-      - name: Smithy の版を読む
+      # cache の key の頭に Smithy のバージョンを入れる（下の restore-keys で、同じバージョンの cache だけを戻すため。pagetray と同じ）。
+      - name: Smithy のバージョンを読む
         id: smithy
         run: |
           version=$(sed -n 's/^SMITHY_VERSION=//p' ci/gen.sh)
@@ -84,11 +84,11 @@ jobs:
             ~/.cache/authzdesk-smithy
             !~/.cache/authzdesk-smithy/*/smithy-cli-*
           key: smithy-${{ runner.os }}-${{ runner.arch }}-${{ steps.smithy.outputs.version }}-${{ hashFiles('ci/gen.sh', 'model/smithy-build.json', 'model/smithy-lock.json') }}
-          # key が当たらない時（ci/gen.sh を変えた時）は、同じ Smithy の版の前の cache から戻す。無いと、公開の時刻を Maven Central に
+          # key が当たらない時（ci/gen.sh を変えた時）は、同じ Smithy のバージョンの前の cache から戻す。無いと、公開の時刻を Maven Central に
           # 聞き直し、runner の IP ごとの上限で 429 を返されて落ちる（t-24ys・台帳 #1327。#128 の merge の後の main）。
-          # 前の cache の物を使ってよい: 置き場は Smithy の版と OS・CPU ごとで、その下も依存の座標ごとに分かれ（maven-aged-<決まりの秒>/<依存>・
+          # 前の cache の物を使ってよい: 置き場は Smithy のバージョンと OS・CPU ごとで、その下も依存の座標ごとに分かれ（maven-aged-<決まりの秒>/<依存>・
           # jars/<Maven の path>）、gen.sh が毎回 zip の digest と jar の sha1 を見る。公開から 2 日の印は古くならない。
-          # Smithy の版を上げた時は戻さない（置き場が替わり、前の物は使えないのに、zip を運ぶことになる）。
+          # Smithy のバージョンを上げた時は戻さない（置き場が替わり、前の物は使えないのに、zip を運ぶことになる）。
           restore-keys: |
             smithy-${{ runner.os }}-${{ runner.arch }}-${{ steps.smithy.outputs.version }}-
       # 定義（model/）から作った骨（crates/authzdesk-sdk/）が、入れてある物と同じか。
@@ -119,7 +119,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
-      - name: fga を入れる（版と checksum を固定）
+      - name: fga を入れる（バージョンと checksum を固定）
         run: |
           curl -fsSL -o "$RUNNER_TEMP/fga.tar.gz" \
             "https://github.com/openfga/cli/releases/download/v${FGA_VERSION}/fga_${FGA_VERSION}_linux_amd64.tar.gz"
@@ -156,7 +156,7 @@ jobs:
       # 秘密の走査の道具。release.yml と同じ値にする。
       GITLEAKS_VERSION: 8.30.1
       GITLEAKS_SHA256: e4a487ee7ccd7d3a7f7ec08657610aa3606637dab924210b3aee62570fb4b080
-      # OpenFGA の CLI（ci/smoke-image.sh が store と model を作る）。版は job fga と同じにし、上げる時は、release の file
+      # OpenFGA の CLI（ci/smoke-image.sh が store と model を作る）。バージョンは job fga と同じにし、上げる時は、release の file
       # （linux arm64）の SHA-256（release の checksums.txt）も一緒に上げる。release.yml と同じ値にする。
       FGA_VERSION: 0.8.2
       FGA_SHA256: 53466aa8fa3bcdf00aa118aabb90c81aedc178501169f53df167aac4e4638e3a
@@ -171,13 +171,13 @@ jobs:
         run: |
           mapfile -t base < "$RUNNER_TEMP/base-image.args"
           docker build "${base[@]}" --provenance=false --sbom=false -t authzdesk:ci -f Containerfile .
-      - name: gitleaks を入れる（版と checksum を固定）
+      - name: gitleaks を入れる（バージョンと checksum を固定）
         run: |
           curl -fsSL -o "$RUNNER_TEMP/gitleaks.tar.gz" \
             "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_arm64.tar.gz"
           echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/gitleaks.tar.gz" | sha256sum -c -
           sudo tar -xzf "$RUNNER_TEMP/gitleaks.tar.gz" -C /usr/local/bin gitleaks
-      - name: fga を入れる（版と checksum を固定）
+      - name: fga を入れる（バージョンと checksum を固定）
         run: |
           curl -fsSL -o "$RUNNER_TEMP/fga.tar.gz" \
             "https://github.com/openfga/cli/releases/download/v${FGA_VERSION}/fga_${FGA_VERSION}_linux_arm64.tar.gz"
@@ -196,9 +196,9 @@ jobs:
       # cargo-deny は cargo metadata で依存を読む。
       - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
       # cargo-deny-action は使わない。流すたびに Docker Hub の image から自分を作るので、Docker Hub が断ると
-      # （429）、code と関わりなく落ちる（AI-92）。release の binary を、版と checksum を固定して置く
+      # （429）、code と関わりなく落ちる（AI-92）。release の binary を、バージョンと checksum を固定して置く
       # （上げ方は docs/src/development.md）。取りだけを 3 度まで取り直し、checksum の違いはすぐ落とす。
-      - name: cargo-deny を入れる（版と checksum を固定）
+      - name: cargo-deny を入れる（バージョンと checksum を固定）
         env:
           CARGO_DENY_VERSION: 0.22.0
           CARGO_DENY_SHA256: 98c56e6a408bfa5c3c60744b6015aaa6aa08f743fdeb88386d06fca035bb1786

@@ -2,13 +2,13 @@
 
 ## 道具
 
-Rust は `rustup` で入れる（Homebrew の `rust` は `rust-toolchain.toml` を読まない）。版は `rust-toolchain.toml` が決め、この repo の中で `cargo` を打つと、その版が入って使われる。
+Rust は `rustup` で入れる（Homebrew の `rust` は `rust-toolchain.toml` を読まない）。バージョンは `rust-toolchain.toml` が決め、この repo の中で `cargo` を打つと、そのバージョンが入って使われる。
 
-Rust の版を上げる時は、`Containerfile` の build の段の image（`rust:<版>-alpine`）の tag と digest も一緒に替える。この image は、Docker Hub でなく ECR Public（`public.ecr.aws/docker/library/rust`。Docker の公式の image の写し）から取る。digest は `docker buildx imagetools inspect public.ecr.aws/docker/library/rust:<版>-alpine` の `Digest`。CI と release は、ECR Public が送り元の IP の月の上限（login 無しで 500 GB。GitHub の runner は IP を共用する）で断った時と、取り直しを使い切った時に、同じ digest を予備の `mirror.gcr.io/library/rust`（Google の、Docker Hub の公式の image の写し）から取って build する（`ci/pull-image.sh --build-args`）。予備は写し（cache）で、古い digest やまだ写していない digest を持たないことがあるので、替えたら `docker buildx imagetools inspect mirror.gcr.io/library/rust@<digest>` が同じ digest を返すかも見る。
+Rust のバージョンを上げる時は、`Containerfile` の build の段の image（`rust:<バージョン>-alpine`）の tag と digest も一緒に替える。この image は、Docker Hub でなく ECR Public（`public.ecr.aws/docker/library/rust`。Docker の公式の image の写し）から取る。digest は `docker buildx imagetools inspect public.ecr.aws/docker/library/rust:<バージョン>-alpine` の `Digest`。CI と release は、ECR Public が送り元の IP の月の上限（login 無しで 500 GB。GitHub の runner は IP を共用する）で断った時と、取り直しを使い切った時に、同じ digest を予備の `mirror.gcr.io/library/rust`（Google の、Docker Hub の公式の image の写し）から取って build する（`ci/pull-image.sh --build-args`）。予備は写し（cache）で、古い digest やまだ写していない digest を持たないことがあるので、替えたら `docker buildx imagetools inspect mirror.gcr.io/library/rust@<digest>` が同じ digest を返すかも見る。
 
-CI の job `advisories` の cargo-deny は、release の binary を版と checksum で固定して置く。上げる時は `.github/workflows/ci.yml` の `CARGO_DENY_VERSION` と `CARGO_DENY_SHA256` を一緒に替える（checksum は、[cargo-deny の release](https://github.com/EmbarkStudios/cargo-deny/releases) に付いている `…-x86_64-unknown-linux-musl.tar.gz.sha256` の値）。どちらも自動では上がらない（この repo は Dependabot を使っていない）。
+CI の job `advisories` の cargo-deny は、release の binary をバージョンと checksum で固定して置く。上げる時は `.github/workflows/ci.yml` の `CARGO_DENY_VERSION` と `CARGO_DENY_SHA256` を一緒に替える（checksum は、[cargo-deny の release](https://github.com/EmbarkStudios/cargo-deny/releases) に付いている `…-x86_64-unknown-linux-musl.tar.gz.sha256` の値）。どちらも自動では上がらない（この repo は Dependabot を使っていない）。
 
-依存の crate は、公開から 2 日たっていない版を新しく選ばない（`.cargo/config.toml`。`Cargo.lock` にある版は、そのまま使う）。
+依存の crate は、公開から 2 日たっていないバージョンを新しく選ばない（`.cargo/config.toml`。`Cargo.lock` にあるバージョンは、そのまま使う）。
 
 ```sh
 cargo fmt --all --check
@@ -16,7 +16,7 @@ cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
 ci/check-wording.sh                                                # 公開する字と答えの字に、1 台の環境や人の手元を指す言い方と、兄弟の画面でやめた呼び方と、コンピューターを指す「機械」が無いか
 ci/test-check-wording.sh                                           # 上の見張りが、悪い例を当てるか
-ci/test-check-release-version.sh                                   # release の tag と版の突き合わせの試験
+ci/test-check-release-version.sh                                   # release の tag とバージョンの突き合わせの試験
 ci/test-check-image-absent.sh                                      # 同じ tag の image が無いかの確かめの試験（偽の docker で打つ）
 ci/test-pull-image.sh                                              # 元の image の取りのやり直しと予備への替えの試験（偽の docker で打つ）
 ci/test-docs-build.sh --with-mdbook                                # 本の作りの検査（ci/docs-build.sh）の試験（偽の mdbook と、本物の mdbook で欠けた本の写し）
@@ -24,7 +24,7 @@ cargo deny check advisories licenses                               # 依存の�
 AUTHZDESK_LISTEN=127.0.0.1:18850 cargo run --bin authzdesk-server    # 手元で起こす（止めるのは Ctrl-C）
 fga model test --tests fga/model.fga.yaml                          # 共通の model の assertion（OpenFGA の CLI の fga が要る。CI の job fga）
 ci/gen.sh                                                          # 定義（model/）から server の骨（crates/authzdesk-sdk/）を作り直す（--check で同じかを見る。CI の job model）
-ci/gen.sh --diff                                                   # 定義が、定義の入った最新の release の tag から壊す形に変わっていないか（git の tag を読む。CI の job model。わざと壊す時は Cargo.toml の版の大きい数を上げる）
+ci/gen.sh --diff                                                   # 定義が、定義の入った最新の release の tag から壊す形に変わっていないか（git の tag を読む。CI の job model。わざと壊す時は Cargo.toml のバージョンの大きい数を上げる）
 ci/test-gen-diff.sh                                                # その確かめが、壊す変わり 3 つ（必須の項目を足す・型を替える・操作を外す）を止めるか（CI の job model）
 ci/gen.sh --lock                                                   # 生成器とその依存の jar の一覧（model/smithy-lock.json）を作り直す（model/smithy-build.json の Maven の物か取り先を替えた時。gen.sh はこの一覧の jar を取って sha1 を見、Smithy の CLI に Maven で依存を解かせない）
 cargo test --locked -p authzdesk_sdk                               # 骨の中の、定義の例から作った試験
@@ -34,7 +34,7 @@ ci/docs-build.sh                                                   # この本�
 
 Maven の物（pom の見出しと jar）の取り先は、`model/smithy-build.json` の `maven.repositories` の並び（1 番目が Google の Maven Central のミラー、2 番目が Maven Central）。`ci/gen.sh` はこの順に聞く。ミラーは Maven Central のような 429 を返さないが、写しが数時間遅れるので、まだ無い物（404）は Maven Central から取る。404 のほかで落ちた取り先は、その run の間はもう聞かない。jar の sha1 が一覧と違えば、次の取り先へは進まずに止まる。`ci/gen.sh` は終わりに、取り先ごとに取った jar の数を出す（t-24ys）。
 
-設定は環境変数（表は `crates/server/src/config.rs` の頭。サインインの物は「画面とサインイン」の「設定」）。`AUTHZDESK_LISTEN` は待ち受ける所（既定は `0.0.0.0:8080`）で、port を `0` にすると、空いた port を OS が選び、起きた時の記録の行（`authzdesk <版> listen=…`）に出る。
+設定は環境変数（表は `crates/server/src/config.rs` の頭。サインインの物は「画面とサインイン」の「設定」）。`AUTHZDESK_LISTEN` は待ち受ける所（既定は `0.0.0.0:8080`）で、port を `0` にすると、空いた port を OS が選び、起きた時の記録の行（`authzdesk <バージョン> listen=…`）に出る。
 
 ## main を守る決まり
 
@@ -78,7 +78,7 @@ container stop authzdesk-test-it; container rm authzdesk-test-it                
 | `bench/` | 速さの測り（`ceiling.sh` OpenFGA の天井・`through.sh` authzdesk の通し・`seed.py` その data（`--through` で通しの本文））。本の「速さの測り」 |
 | `fga/` | 共通の model（`model.fga`）と、その assertion（`model.fga.yaml`） |
 | `model/` | API の定義（Smithy）と、作り方（`smithy-build.json`） |
-| `ci/` | 公開する字の見張り（`check-wording.sh`。見るのは README・CHANGELOG・本と、`crates/*/src`）と、release の tag と版の突き合わせ（`check-release-version.sh`）と、同じ tag の image が無いかの確かめ（`check-image-absent.sh`）と、元の image を先に取る script（`pull-image.sh`。取り損ねたら取りだけをやり直し、ECR Public が断ったら予備から取る）と、この本を作り、ERROR・WARN の行が出たら落とす script（`docs-build.sh`）と、それぞれの試験と、image の中身の確かめ（`check-image.sh`・`image-contents.txt`）と動きの確かめ（`smoke-image.sh`。CI の job `image` と release。手元では image を作らない。「[release を出す](release.md)」） |
+| `ci/` | 公開する字の見張り（`check-wording.sh`。見るのは README・CHANGELOG・本と、`crates/*/src`）と、release の tag とバージョンの突き合わせ（`check-release-version.sh`）と、同じ tag の image が無いかの確かめ（`check-image-absent.sh`）と、元の image を先に取る script（`pull-image.sh`。取り損ねたら取りだけをやり直し、ECR Public が断ったら予備から取る）と、この本を作り、ERROR・WARN の行が出たら落とす script（`docs-build.sh`）と、それぞれの試験と、image の中身の確かめ（`check-image.sh`・`image-contents.txt`）と動きの確かめ（`smoke-image.sh`。CI の job `image` と release。手元では image を作らない。「[release を出す](release.md)」） |
 | `Containerfile`・`.dockerignore` | image（「[動かす](run.md)」「[release を出す](release.md)」） |
 | `docs/` | この本（mdBook。日本語だけ） |
 
@@ -100,7 +100,7 @@ container stop authzdesk-test-it; container rm authzdesk-test-it                
 | 道筋（画面とサインイン） | 偽の IdP（同じ process に 127.0.0.1 の空いた port で立てる。discovery・JWKS・token の取り替え・`ListUsersInGroup`。RSA の鍵は試験の中で作る）。issuer と backchannel の頭を違えて立てる | `crates/server/tests/ui.rs`（道具は `crates/server/tests/common/idp.rs`） |
 | 結合 | 本物の OpenFGA（check の cache を有効）に当てる | `crates/server/tests/openfga.rs`・`crates/cli/tests/cli.rs` の `#[ignore]` の物（CI の job `openfga`） |
 | 単体 | 外に触らない純な関数（設定の読み方 `src/config.rs`） | 各 file の `#[cfg(test)]` |
-| release の版 | tag と `Cargo.toml` の版・`CHANGELOG.md` の節の突き合わせを、通る形と落ちる形で打つ | `ci/test-check-release-version.sh`（CI の job `test`） |
+| release のバージョン | tag と `Cargo.toml` のバージョン・`CHANGELOG.md` の節の突き合わせを、通る形と落ちる形で打つ | `ci/test-check-release-version.sh`（CI の job `test`） |
 | 同じ tag の image が無いかの確かめ | release が image を置く前に使う `ci/check-image-absent.sh` を、偽の docker で打つ（無いと確かに分かった時だけ通り、もうある時と、あるか無いかを聞けない時は落ちる） | `ci/test-check-image-absent.sh`（CI の job `test`） |
 | 元の image の取り | CI の job `image` と release の `check` が build の前に使う `ci/pull-image.sh` を、偽の docker で打つ（途中で落ちる・止まる・在らない・login の断り・月の上限の断りで予備に替える・予備にも無い） | `ci/test-pull-image.sh`（CI の job `test`） |
 

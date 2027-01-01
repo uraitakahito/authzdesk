@@ -1,4 +1,4 @@
-//! 登録の命令（binary authzdesk）: 版・使い方・使い手と鍵・組と区分と管理者（本物の OpenFGA が要る物は #[ignore]）。
+//! 登録の命令（binary authzdesk）: バージョン・使い方・使い手と鍵・組と区分と管理者（本物の OpenFGA が要る物は #[ignore]）。
 // 試験の道具は同期で書く（async の中ではないので、糸を塞いでも困らない）。
 #![allow(clippy::disallowed_methods)]
 use std::process::Command;
@@ -11,7 +11,7 @@ fn authzdesk(args: &[&str]) -> std::process::Output {
 }
 
 #[test]
-fn version_は版を出して_0_で終わる() {
+fn version_はバージョンを出して_0_で終わる() {
     let out = authzdesk(&["--version"]);
     assert!(out.status.success(), "{out:?}");
     assert_eq!(

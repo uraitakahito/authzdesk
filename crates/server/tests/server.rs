@@ -50,7 +50,7 @@ fn openfga_env() -> Vec<(&'static str, String)> {
 struct Server {
     child: Child,
     port: u16,
-    /// 起きた時の 1 行（`authzdesk <版> listen=…`）。
+    /// 起きた時の 1 行（`authzdesk <バージョン> listen=…`）。
     line: String,
     /// その後に stdout に出た行。
     lines: Arc<Mutex<Vec<String>>>,
@@ -182,7 +182,7 @@ impl Server {
 #[ignore = "本物の OpenFGA が要る（CI の job openfga が --ignored で流す）"]
 fn 起きて_healthz_に答え_外の_host_を断り_止める合図で自分から終わる() {
     let server = Server::start();
-    // 起きた時の行に、版と、待ち受けた所が出る。
+    // 起きた時の行に、バージョンと、待ち受けた所が出る。
     assert!(
         server
             .line

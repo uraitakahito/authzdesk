@@ -37,9 +37,9 @@ printf '# 見張りの試し\n\nmacOS でも動く。ラベルで絞り込む。
 printf '# 見張りの試し\n\n機械の token（sub が client_id）を断る。機械的に書き出す。\n' > "$tmp/machine-ok.md"
 "$here/check-wording.sh" "$tmp/machine-ok.md" >/dev/null 2>&1 || fail "コンピューターを指さない「機械」で落ちた"
 
-# CHANGELOG.md の「機械」は当てない（出した版の記録）。
+# CHANGELOG.md の「機械」は当てない（出したバージョンの記録）。
 mkdir "$tmp/log"
-printf '# 変えたこと\n\nauthzdesk を動かす機械の外からの要求を断る版。\n' > "$tmp/log/CHANGELOG.md"
+printf '# 変えたこと\n\nauthzdesk を動かす機械の外からの要求を断るバージョン。\n' > "$tmp/log/CHANGELOG.md"
 "$here/check-wording.sh" "$tmp/log/CHANGELOG.md" >/dev/null 2>&1 || fail "CHANGELOG.md の「機械」で落ちた"
 
 # 見る file が無ければ exit 1。

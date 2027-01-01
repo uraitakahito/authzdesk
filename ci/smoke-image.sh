@@ -4,7 +4,7 @@
 #   使い手・組・区分・管理者・鍵を登録し、出した鍵で判定が答える。止める合図で自分から終わり（終わりの code 0）、
 #   同じ volume で新しい container を起こしても、鍵と登録が残る。OpenFGA に無い model を指すと、訳を出して起きない。
 # OpenFGA は v1.10.2（digest で固定・memory の datastore）を同じ network に起こし、store と model（fga/model.fga）は
-# OpenFGA の CLI の fga で作る（fga は PATH に在ること。CI では workflow が版と checksum を固定して入れる）。
+# OpenFGA の CLI の fga で作る（fga は PATH に在ること。CI では workflow がバージョンと checksum を固定して入れる）。
 # 使い方: ci/smoke-image.sh <image>
 # docker・curl・jq・fga が要る（GitHub の runner の docker で流す。手元では重い image を作らない）。
 # container・volume・network の名は smoke-authzdesk で始める（共有の環境の名（authzdesk.box・authzdesk-openfga.box・
