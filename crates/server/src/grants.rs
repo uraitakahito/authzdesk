@@ -5,7 +5,8 @@
 //! 同じ tuple の付け外しは 1 本ずつ（記録の「未」の部分の一意の index。server も命令も同じ道）。
 //!
 //! 決まりを見る順は、`can_manage` → 関係 → 主体の種類 → 区分の登録（管理していない人に、区分の在る無しを漏らさない）。
-//! 付け外しの HTTP の道は画面（ui.rs。人のサインインの後ろ）に在る。命令（crates/cli）も、この関数を呼ぶ。
+//! 付け外しの HTTP の道は画面（ui.rs。人のサインインの後ろ）に在る。
+//! 命令（crates/cli）は、管理者の付け外し（manager add|remove）で [`Grants::record_and_write`] を呼ぶ。
 use std::sync::Arc;
 use std::time::Duration;
 
