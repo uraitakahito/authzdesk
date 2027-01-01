@@ -36,7 +36,7 @@ Floci は、プールと利用者を memory に持つ。container が作り直�
 
 authzdesk に付けた権限（組の管理者・区分の閲覧と編集）は古い `sub` を指したまま残り、新しい `sub` の人には何も付いていない。新しくサインインした人には、付け直すまで、使い手の書く操作と、authzdesk の画面の付け外しは通らない（作り直しの前に authzdesk の画面にサインインしていた session は、古い `sub` のまま 8 時間まで残る。session は volume の表に在り、起こし直しでも消えない）。戻す手順（1〜5 は DevOps Engineer メンバー。authzdesk.box を起こし直すので、止まる間を使い手に前もって知らせる）:
 
-- プールが無いまま（capture-ledger の `stack:up` だけが打たれた時など）は、authzdesk の区分の画面が「IdP にプールが無い」の 503 になる。IdP の持ち主がプールを作り直す（capture-ledger の `dev:up --from idp`）のを待ってから、下の 1 に進む。
+- 作り直しの前から起きている authzdesk では、区分の画面に付いた人が全て「群に居ない」（`sub` のまま）で出る（authzdesk はプールが在るかを起きた後に 1 度だけ見るので、プールが無い間も、新しいプールができた後も、4 で起こし直すまで同じ）。authzdesk を起こし直した後にプールが無ければ「IdP にプールが無い」の 503 になる。どちらでも、管理者は 6 まで画面で人を外さない。プールが無いまま（capture-ledger の `stack:up` だけが打たれた時など）なら、IdP の持ち主がプールを作り直す（capture-ledger の `dev:up --from idp`）のを待ってから、下の 1 に進む。
 
 1. 新しいプールの id を引く（Floci の `ListUserPools` で、プールの名から引く。名は今は `capture-ledger-dev` で、capture-ledger の `idp:bootstrap` が決める。IdP の持ち主から受けてもよい）。
 2. authzdesk の client を、前と同じ形で作り直す（上の「IdP の app client」）。ほかの使い手の client も、それぞれの形で作り直す。
