@@ -590,7 +590,7 @@ fn refused_write(why: session::WriteRefused) -> Response {
 }
 
 /// 付け外し: 守り（Origin・Sec-Fetch-Site・CSRF）→ 区分の名の形 → 管理者か → 群に居るか（付ける時の人だけ）→
-/// 段 3 の `grants::change`。
+/// [`Grants::change`]。
 async fn change(s: &Screens, op: Op, headers: &HeaderMap, body: &[u8]) -> Response {
     let Some(ui) = &s.ui else {
         return not_configured();

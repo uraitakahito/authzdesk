@@ -1,6 +1,7 @@
-# authzdesk の server。使い手が権限の判定を訊き、人が画面で付け外しする所（今は骨だけ: 入口の守りと /healthz）。
+# authzdesk の server。使い手が権限の判定を訊き、人が画面で付け外しする所。
 # binary は authzdesk-server（src/main.rs）。
-# 判定・付け外し・記録の型は crates/core（authzdesk-core）、登録の命令は crates/cli（authzdesk）に置く。
+# 判定・付け外し・記録の型はこの crate（src/decider.rs・src/grants.rs・src/db.rs）、使い手の資格と区分の名の型は crates/core（authzdesk-core）、
+# 登録の命令は crates/cli（authzdesk）に置く。
 [package]
 name = "authzdesk-server"
 version.workspace = true

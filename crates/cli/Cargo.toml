@@ -1,4 +1,4 @@
-# authzdesk の登録の命令（binary authzdesk）。使い手・組・区分・管理者・資格を登録する（段 3 で足す。今は骨だけ）。
+# authzdesk の登録の命令（binary authzdesk）。使い手・組・区分・管理者・資格を登録する。
 [package]
 name = "authzdesk-cli"
 version.workspace = true
